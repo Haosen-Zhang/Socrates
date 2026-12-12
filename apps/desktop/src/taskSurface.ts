@@ -1,3 +1,5 @@
+import type { RoomProjection } from "./store";
+import { activityStatusKey } from "./work/workNavigation";
 import type { RoomCollaborationSettings, TaskState } from "@socrates/core";
 
 export type TaskSurfaceSession = {
@@ -32,9 +34,7 @@ export function deriveRoomTaskConfig(session: TaskSurfaceSession): RoomDerivedTa
   }
   return {
     speakingOrder,
-    maxRounds: session.collaboration.discussion.enabled
-      ? session.collaboration.discussion.maxRounds
-      : 1,
+    maxRounds: session.collaboration.discussion.enabled ? session.collaboration.discussion.maxRounds : 1,
     synthesizerId,
     executionAgentId: session.primaryAgentId,
   };
@@ -50,4 +50,31 @@ export function taskStatusKey(state: TaskState | null): string {
   if (state === "cancelled") return "task_status_cancelled";
   if (state === "completed") return "task_status_completed";
   return "task_status_running";
+}
+
+type RoomActivity = Pick<
+  RoomProjection,
+  | "adaptiveStatus"
+  | "commandExecutionKind"
+  | "agentRunning"
+  | "agentError"
+  | "multiError"
+  | "multiRunning"
+  | "pendingApprovals"
+> & {
+  currentMultiTask: { state: TaskState } | null;
+};
+
+/** Shared by the room title and sidebar. Live task phases take priority over a coarse session snapshot. */
+export function roomStatusKey(status: string, team: boolean, view?: RoomActivity) {
+  if (view?.adaptiveStatus) return `route_status_${view.adaptiveStatus}`;
+  if (view) {
+    const isTeam = view.commandExecutionKind ? view.commandExecutionKind === "team" : team;
+    if (view.agentError || (isTeam && view.multiError)) return "task_status_failed";
+    if (view.pendingApprovals.length) return "task_status_awaiting_confirmation";
+    if (view.agentRunning) return "task_status_running";
+    if (isTeam && view.currentMultiTask) return taskStatusKey(view.currentMultiTask.state);
+    if (isTeam && view.multiRunning) return "task_status_running";
+  }
+  return activityStatusKey(status);
 }

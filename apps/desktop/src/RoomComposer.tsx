@@ -1,3 +1,4 @@
+import { Settings2, SlidersHorizontal } from "lucide-react";
 import { ChatMemoryBinding } from "./project-memory/ChatMemoryBinding";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationSession, SquadTemplate, WorkInteraction, WorkInteractionInput } from "@socrates/core";
@@ -73,6 +74,7 @@ export default function RoomComposer({
   const [routingCandidateId, setRoutingCandidateId] = useState<string | undefined>();
   const work = session.kind === "cowork";
   const en=lang==="en",tr=(zh:string,english:string)=>en?english:zh;
+  const [expanded, setExpanded] = useState(false);
   const [action,setAction]=useState<WorkInteractionInput['action']>('message');
   const [delivery,setDelivery]=useState<NonNullable<WorkInteractionInput['delivery']>>('queue');
   const [submitting,setSubmitting]=useState(false),[squads,setSquads]=useState<SquadTemplate[]>([]),[interactionRevision,setInteractionRevision]=useState(0);
@@ -205,41 +207,6 @@ export default function RoomComposer({
       }}
     >
       <div className="composer-options">
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-neutral-600">
-        <select
-          aria-label={t("response_mode")}
-          className="pixel-input px-2 py-1 text-xs"
-          value={behavior}
-          disabled={running}
-          onChange={(event) => void changeBehavior(event.target.value)}
-        >
-          <option value={work ? "execute" : "respond"}>
-            {t(work ? "direct_work" : "direct_response")}
-          </option>
-          <option value="discuss" disabled={session.agents.length < 2}>
-            {t("team_discussion")}
-          </option>
-          {work && (
-            <option value="team" disabled={session.agents.length < 2}>
-              {t("team_collaboration")}
-            </option>
-          )}
-        </select>
-        {(selected.some((item) => item.mention.type === "all") ||
-          selected.filter((item) => item.mention.type === "agent").length >
-            1) && <span className="pixel-chip">{t("team_discussion")}</span>}
-        <span>
-          {t("default_member")}:{" "}
-          {String(defaultMember?.snapshot.nickname ?? session.primaryAgentId)}
-        </span>
-        <button
-          type="button"
-          className="pixel-button ml-auto px-2 py-1 text-xs"
-          onClick={onOpenSettings}
-        >
-          {t("room_members_title")} · {t("settings_title")}
-        </button>
-      </div>
       {selected.length > 0 && (
         <div
           className="mb-2 flex flex-wrap gap-1"
@@ -347,25 +314,26 @@ export default function RoomComposer({
           {t(error)}
         </p>
       )}
-      {!work && <ChatMemoryBinding key={session.id} roomId={session.id}/>}
-      {work && action==='message' && <AttachmentTray />}
+      <div hidden={!expanded}>
+        {!work && <ChatMemoryBinding key={session.id} roomId={session.id}/>}
+        <button type="button" className="wb-control" onClick={onOpenSettings}>
+          <Settings2 size={15}/>{t("room_members_title")} · {t("settings_title")}
+        </button>
+      </div>
       {work && action!=='message' && (draftAttachments.length>0||draftWorkspaceRefs.length>0)&&<p className="text-xs">{tr('此操作仅保存文字；所选文件保留到下一次执行。','This action saves text only; selected files remain for the next execution.')}</p>}
-      {work&&<div className="my-2 flex flex-wrap gap-2 text-xs">
+      {work && (expanded || action!=="message" || delivery!=="queue") && <div className="my-2 flex flex-wrap gap-2 text-xs">
         <label>{tr('消息操作','Message action')} <select className="pixel-input px-2 py-1" value={action} disabled={submitting} onChange={event=>setAction(event.target.value as typeof action)}><option value="message">{tr('发送指示','Send instruction')}</option><option value="note">{tr('仅备注，不触发','Note only, no trigger')}</option><option value="request_human_review">{tr('请求人工审核','Request human review')}</option></select></label>
         {action==='message'&&<label>{tr('交付方式','Delivery')} <select className="pixel-input px-2 py-1" value={delivery} disabled={submitting} onChange={event=>setDelivery(event.target.value as typeof delivery)}><option value="queue">{tr('排队到下一轮','Queue for the next round')}</option><option value="stop_restart">{tr('停止并重新执行','Stop and restart')}</option><option disabled value="in_run">{tr('当前运行插入不可用','In-run insertion unavailable')}</option></select></label>}
       </div>}
-      {(!work||action==='message')&&<ComposerCostControls session={session} content={draft} mentions={retainSelectedMentions(draft.trim(), selected).map(item => item.mention)}
+      {(!work||action==='message')&&<ComposerCostControls expanded={expanded} session={session} content={draft} mentions={retainSelectedMentions(draft.trim(), selected).map(item => item.mention)}
         intent={behavior === "team" ? "execute" : behavior} attachmentIds={draftAttachments.map(item => item.id)} workspaceRefIds={draftWorkspaceRefs.map(item => item.id)} disabled={submitting} onChange={setCost}
         verificationPlanId={work && behavior !== "discuss" ? verificationPlanId : undefined} routingCandidateId={routingCandidateId} onCandidateChange={setRoutingCandidateId}
         leading={work && behavior !== "discuss" ? <RoutingPresetControls key={session.id} session={session} disabled={running} /> : undefined}
         trailing={work && behavior !== "discuss" ? <VerificationControls roomId={session.id} disabled={running} onPlanChange={setVerificationPlanId} /> : undefined} />}
-      {work&&<WillTrigger preview={triggerPreview} error={triggerError} loading={!!draft.trim()} en={en}/>}
+      {work && !!draft.trim() && <WillTrigger preview={triggerPreview} error={triggerError} loading={!!draft.trim()} en={en}/>}
       {work&&handshake&&<InteractionHistory path={interactionPath} handshake={handshake} en={en} roomId={session.id} revision={interactionRevision}/>}
       </div>
       <ResizableComposer label={t("composer_resize")}>
-        <span className="pixel-composer-chevron mt-1 shrink-0 self-start">
-          ›
-        </span>
         <textarea
           aria-label={t("task_prompt_label")}
           className="pixel-composer-input min-h-16 flex-1 resize-none bg-transparent p-2 text-sm outline-none"
@@ -400,6 +368,36 @@ export default function RoomComposer({
             }
           }}
         />
+        <div className="wb-composer-tools">
+          {work && action==='message' && <AttachmentTray />}
+        <select
+          aria-label={t("response_mode")}
+          className="pixel-input px-2 py-1 text-xs"
+          value={behavior}
+          disabled={running}
+          onChange={(event) => void changeBehavior(event.target.value)}
+        >
+          <option value={work ? "execute" : "respond"}>
+            {t(work ? "direct_work" : "direct_response")}
+          </option>
+          <option value="discuss" disabled={session.agents.length < 2}>
+            {t("team_discussion")}
+          </option>
+          {work && (
+            <option value="team" disabled={session.agents.length < 2}>
+              {t("team_collaboration")}
+            </option>
+          )}
+        </select>
+        {(selected.some((item) => item.mention.type === "all") ||
+          selected.filter((item) => item.mention.type === "agent").length >
+            1) && <span className="pixel-chip">{t("team_discussion")}</span>}
+          <span className="wb-default-member" title={t("default_member")}>
+            {String(defaultMember?.snapshot.nickname ?? session.primaryAgentId)}
+          </span>
+          <button type="button" className="wb-control" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>
+            <SlidersHorizontal size={15}/> {t("work_options")}
+          </button>
         <button
           className="pixel-send shrink-0"
           type="submit"
@@ -408,6 +406,7 @@ export default function RoomComposer({
         >
           <PixelIcon name="send" size={18} />
         </button>
+        </div>
       </ResizableComposer>
     </form>
   );

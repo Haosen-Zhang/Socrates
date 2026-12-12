@@ -71,6 +71,12 @@ export class ConfigStore {
     );
     if (collaborationErrors.length) throw new Error(collaborationErrors[0]);
     const extracted = this.extractProxyCredentials(incoming);
+    // Sidebar and appearance changes must work even if the OS keychain is locked.
+    if (extracted.username === undefined && extracted.password === undefined) {
+      this.persist(extracted.config);
+      this.cache = extracted.config;
+      return this.get();
+    }
     const oldUsername = this.secrets.get(PROXY_USERNAME_REF);
     const oldPassword = this.secrets.get(PROXY_PASSWORD_REF);
     try {

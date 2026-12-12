@@ -2,23 +2,24 @@ import { Lantern, Editor } from "./Lantern";
 import { Team } from "./Team";
 import { studioWorkers, type StudioWorker } from "@socrates/core";
 import { Connections, Summary, active, Log, useRuns } from "./Runs";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
+import { Activity, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import WindowRoomToolbar from "../window/WindowRoomToolbar";
+import type { WindowToolbarMode } from "../window/windowChrome";
+import { useT } from "../store";
+import { recall, remember, restoredScene } from "../work/workbench";
+import SceneStart, { SceneMark, type SceneLink } from "./SceneStart";
 import {
   Box,
   Camera,
-  ChevronLeft,
-  Columns2,
-  FolderOpen,
+  ChevronDown,
   ImagePlus,
   Maximize2,
   Minimize2,
-  PanelLeft,
   PanelRight,
   Plus,
   RotateCcw,
   Settings2,
-  X,
 } from "lucide-react";
 import { type SceneVersion } from "@socrates/core";
 import { useStorePick } from "../selectors";
@@ -29,168 +30,151 @@ import { Art, Picture } from "./Art";
 import { api, draftFor, type View, type Draft, type Lang } from "./model";
 import "./studio.css";
 
-export function Studio({ hs, project, close }: { hs: Handshake; project: string | null; close: () => void }) {
-  const { lang, workspaces, registerWorkspacePath, sessions, currentSessionId } = useStorePick(
-    "lang",
-    "workspaces",
-    "registerWorkspacePath",
-    "sessions",
-    "currentSessionId",
+interface StudioProps {
+  hs: Handshake;
+  workspace: string;
+  navigation: HTMLDivElement | null;
+  chrome: { sidebarHidden: boolean; toolbarMode: WindowToolbarMode; onToggleSidebar: () => void };
+  narrow: boolean;
+  onNavigate: () => void;
+  onNewRoom: () => void;
+  onProject: (project: string) => void;
+}
+
+function StudioHeader({
+  chrome,
+  title,
+  children,
+}: {
+  chrome: StudioProps["chrome"];
+  title: string;
+  children?: React.ReactNode;
+}) {
+  const tr = useT();
+  return (
+    <WindowRoomToolbar
+      {...chrome}
+      title={title}
+      collapseLabel={tr("sidebar_collapse")}
+      expandLabel={tr("sidebar_expand")}
+    >
+      {children}
+    </WindowRoomToolbar>
   );
-  const ref = useRef<HTMLDialogElement>(null);
+}
+
+// Mounted directly in Work. The shared sidebar owns navigation, the selected project owns its scenes.
+export function Studio(props: StudioProps) {
+  const { hs, workspace, navigation, chrome, onNavigate, onNewRoom, onProject } = props;
+  const { lang, workspaces } = useStorePick("lang", "workspaces");
   const t: Lang = useCallback((zh, en) => (lang === "en" ? en : zh), [lang]);
+  const tr = useT();
   const request = useMemo(() => api(hs), [hs]);
-  const [workspace, choose] = useState(project ?? workspaces.find((w) => !w.archived)?.id ?? "");
-  const [left, showLeft] = useState(window.innerWidth >= 1100);
-  const [rooms, list] = useState<{ id: string; title: string }[]>([]);
+  const [scenes, list] = useState<SceneLink[]>([]);
   const [selected, select] = useState("");
   const [error, fail] = useState("");
-  const [room, setRoom] = useState("");
-  const available = sessions.filter((s) => s.kind === "cowork" && s.workspaceId === workspace);
-  const [title, setTitle] = useState("");
+  const [loading, wait] = useState(!!workspace);
+  const [attempt, retry] = useState(0);
+  const [creating, create] = useState(false);
+  const storageKey = "studio-current." + workspace;
   useEffect(() => {
-    const el = ref.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  useEffect(() => {
+    if (!workspace) return;
     let active = true;
-    list([]);
-    select("");
+    wait(true);
     fail("");
-    setRoom(available.some((r) => r.id === currentSessionId) ? (currentSessionId ?? "") : "");
-    if (workspace)
-      void request<typeof rooms>("sessions?workspace=" + encodeURIComponent(workspace))
-        .then((rows) => {
-          if (active) {
-            list(rows);
-            select(
-              rows.find((s) => s.id === sessionStorage.getItem("studio-current." + workspace))?.id ?? rows[0]?.id ?? "",
-            );
-            if (!rows.length) showLeft(true);
-          }
-        })
-        .catch((e) => {
-          if (active) fail(String(e));
-        });
+    void request<SceneLink[]>("sessions?workspace=" + encodeURIComponent(workspace))
+      .then((rows) => {
+        if (!active) return;
+        list(rows);
+        select(restoredScene(rows, recall(storageKey)));
+      })
+      .catch((cause) => {
+        if (active) fail(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (active) wait(false);
+      });
     return () => {
       active = false;
     };
-  }, [request, workspace]);
+  }, [request, workspace, storageKey, attempt]);
   const change = (id: string) => {
     select(id);
-    sessionStorage.setItem("studio-current." + workspace, id);
-    if (innerWidth < 1100) showLeft(false);
+    remember(storageKey, id);
+    remember("socrates.studio.project", workspace);
+    create(false);
+    onNavigate();
   };
-  const create = async () => {
-    const s = await request<{ id: string; title: string }>("sessions", {
-      workspace,
-      title: title.trim() || t("场景会话 ", "Scene ") + (rooms.length + 1),
-      room: room || null,
-    });
-    list([s, ...rooms]);
-    change(s.id);
-    setTitle("");
-  };
-  const navigation = (
-    <>
-      <header>
-        <button onClick={close} title={t("返回 Work", "Back to Work")}>
-          <ChevronLeft size={17} /> Work
-        </button>
-        <strong>Socrates</strong>
-      </header>
-      <div className="st-pad">
-        <label>{t("项目", "Project")}</label>
-        <div className="st-row">
-          <select aria-label={t("项目", "Project")} value={workspace} onChange={(e) => choose(e.target.value)}>
-            <option value="" disabled>
-              {t("选择工作区", "Choose workspace")}
-            </option>
-            {workspaces
-              .filter((w) => !w.archived)
-              .map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.label}
-                </option>
-              ))}
-          </select>
-          <button
-            title={t("打开项目", "Open project")}
-            onClick={() =>
-              void open({ directory: true, multiple: false })
-                .then(async (p) => {
-                  if (p) choose((await registerWorkspacePath(p)).id);
-                })
-                .catch((e) => fail(String(e)))
-            }
-          >
-            <FolderOpen size={17} />
-          </button>
-        </div>
-        <label>{t("场景会话", "Scene sessions")}</label>
-        {rooms.map((s) => (
-          <button key={s.id} className="st-item" aria-pressed={selected === s.id} onClick={() => change(s.id)}>
-            <Box size={14} />
-            {s.title}
-          </button>
-        ))}
-        <details open={!rooms.length}>
-          <summary>
-            <Plus size={14} /> {t("新建会话", "New session")}
-          </summary>
-          <input placeholder={t("名称", "Title")} value={title} onChange={(e) => setTitle(e.target.value)} />
-          <select aria-label="Work room" value={room} onChange={(e) => setRoom(e.target.value)}>
-            <option value="">{t("外部运行时 · 无需 API", "External only · no API")}</option>
-            {available.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.title}
-              </option>
-            ))}
-          </select>
-          <button disabled={!workspace} className="primary" onClick={() => void create().catch((e) => fail(String(e)))}>
-            {t("创建", "Create")}
-          </button>
-        </details>
-        {error && <p role="alert">{error}</p>}
-      </div>
-    </>
-  );
+  const project = workspaces.find((item) => item.id === workspace);
   return (
-    <dialog
-      className="st"
-      ref={ref}
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-    >
-      {selected ? (
-        <Session key={selected} {...{ hs, id: selected, workspace, t, navigation, left, showLeft, close }} />
-      ) : (
-        <>
-          <aside className="st-left">{navigation}</aside>
-          <main>
-            <header>
-              <strong>{t("场景工作台", "Scene studio")}</strong>
-              <button onClick={close}>
-                <X />
+    <div className="st st-surface">
+      {navigation &&
+        workspace &&
+        scenes.length > 0 &&
+        createPortal(
+          <>
+            <div className="wb-section">
+              <span>{t("场景会话", "Scenes")}</span>
+              <button
+                className="wb-icon"
+                title={t("新建场景会话", "New scene session")}
+                aria-label={t("新建场景会话", "New scene session")}
+                onClick={() => {
+                  create(true);
+                  onNavigate();
+                }}
+              >
+                <Plus size={16} />
               </button>
-            </header>
-            <div className="st-blank">
-              <Box size={38} />
-              <h2>{t("开始一个场景", "Start a scene")}</h2>
-              <p>
-                {t(
-                  "选择项目并创建场景会话。已有 Work 房间可使用原成员的 Native 模型。",
-                  "Select a project and create a scene session. Link a Work room to use its Native models.",
-                )}
-              </p>
             </div>
-          </main>
-        </>
+            {scenes.map((s) => (
+              <button
+                key={s.id}
+                className="wb-link"
+                title={s.title}
+                aria-current={!creating && selected === s.id ? "page" : undefined}
+                onClick={() => change(s.id)}
+              >
+                <Camera size={15} />
+                <span className="truncate">{s.title}</span>
+              </button>
+            ))}
+          </>,
+          navigation,
+        )}
+      {(!selected || creating) && (
+        <main>
+          <StudioHeader chrome={chrome} title={project?.label ?? tr("work_studio")} />
+          <div className="st-welcome">
+            {loading ? (
+              <p role="status">{tr("loading")}</p>
+            ) : error ? (
+              <div className="st-blank">
+                <p role="alert">{tr(error)}</p>
+                <button className="primary" onClick={() => retry((value) => value + 1)}>
+                  {tr("work_refresh")}
+                </button>
+              </div>
+            ) : (
+              <SceneStart
+                {...{ workspace, request, t, onProject, onNewRoom }}
+                count={scenes.length}
+                onCreate={(scene) => {
+                  list([scene, ...scenes]);
+                  change(scene.id);
+                }}
+                onCancel={selected ? () => create(false) : undefined}
+              />
+            )}
+          </div>
+        </main>
       )}
-    </dialog>
+      {selected && (
+        <Activity mode={creating ? "hidden" : "visible"}>
+          <Session key={selected} {...props} id={selected} t={t} />
+        </Activity>
+      )}
+    </div>
   );
 }
 
@@ -200,19 +184,10 @@ function Session({
   workspace,
   t,
   navigation,
-  left,
-  showLeft,
-  close,
-}: {
-  hs: Handshake;
-  id: string;
-  workspace: string;
-  t: Lang;
-  navigation: React.ReactNode;
-  left: boolean;
-  showLeft: (v: boolean) => void;
-  close: () => void;
-}) {
+  chrome,
+  narrow,
+  onNavigate,
+}: StudioProps & { id: string; t: Lang }) {
   const request = useMemo(() => api(hs), [hs]);
   const [data, set] = useState<View>();
   const [busy, working] = useState(false),
@@ -226,25 +201,16 @@ function Session({
   const [size, resize] = useState(Number(localStorage.getItem("studio-width")) || 400);
   const [modeling, model] = useState(false);
   const [settings, configure] = useState(false);
-  const [narrow, compact] = useState(innerWidth < 980);
   const [filter, search] = useState("");
-  const [history, remember] = useState<string[]>([]);
+  const [history, setHistory] = useState<string[]>([]);
   const load = useCallback(async () => {
     const d = await request<View>(id);
     if (d.session.workspaceId !== workspace) throw Error("studio_project_changed");
     set(d);
   }, [id, workspace, request]);
   useEffect(() => {
-    const change = () => {
-      compact(innerWidth < 980);
-      if (innerWidth < 980) {
-        tab("closed");
-        showLeft(false);
-      }
-    };
-    window.addEventListener("resize", change);
-    return () => window.removeEventListener("resize", change);
-  }, [showLeft]);
+    if (narrow) tab("closed");
+  }, [narrow]);
   useEffect(() => {
     void load().catch((e) => fail(String(e)));
   }, [load]);
@@ -278,12 +244,12 @@ function Session({
   const select = (v: SceneVersion) => {
     model(false);
     choose(v.id);
-    if (narrow) showLeft(false);
+    if (narrow) onNavigate();
     if (v.id !== picked?.id) update({ region: undefined, objects: [] });
   };
   const adopt = async (v: SceneVersion) => {
     await request(id + "/promote", { base: base?.id, target: v.id });
-    if (base) remember((h) => [base.id, ...h]);
+    if (base) setHistory((h) => [base.id, ...h]);
     select(v);
     await load();
   };
@@ -338,6 +304,48 @@ function Session({
       configure(false);
       if (!narrow) tab("overview");
     });
+  const importForm = (
+    <div className="st-import-form">
+      <input
+        aria-label={t("工程路径", "Project path")}
+        placeholder={t("项目内相对路径 · .blend", "Relative path · .blend")}
+        value={path}
+        onChange={(e) => input(e.target.value)}
+      />
+      <input
+        aria-label={t("相机", "Camera")}
+        placeholder={t("当前相机（可指定名称）", "Active camera or name")}
+        value={camera}
+        onChange={(e) => focus(e.target.value)}
+      />
+      <p>
+        {t(
+          "后台模式仅读取可信、已打包的本地工程。不会包含编辑器未保存的改动。",
+          "Only use trusted, packed files. Background mode cannot see unsaved edits.",
+        )}
+      </p>
+      <button
+        className="primary"
+        disabled={busy || !data?.blender || !path.trim()}
+        onClick={() =>
+          void attempt(async () => {
+            const v = await request<SceneVersion>(id + "/import", {
+              path: path.trim().split("\\").join("/"),
+              camera: camera.trim() || undefined,
+              request: crypto.randomUUID(),
+              confirm: true,
+            });
+            await load();
+            select(v);
+            tab(narrow ? "closed" : "overview");
+            configure(false);
+          })
+        }
+      >
+        {data && !data.blender ? t("未找到 Blender", "Blender unavailable") : t("读取并渲染副本", "Render copy")}
+      </button>
+    </div>
+  );
   const inspector = (
     <div className="st-inspector">
       <h3>
@@ -374,42 +382,13 @@ function Session({
             ))}
         </>
       )}
-      <label>{t("导入已保存的副本", "Import saved copy")}</label>
-      <input
-        placeholder={t("项目内相对路径 · .blend", "Relative path · .blend")}
-        value={path}
-        onChange={(e) => input(e.target.value)}
-      />
-      <input
-        placeholder={t("当前相机（可指定名称）", "Active camera or name")}
-        value={camera}
-        onChange={(e) => focus(e.target.value)}
-      />
-      <p>
-        {t(
-          "后台模式仅读取可信、已打包的本地工程。不会包含编辑器未保存的改动。",
-          "Only use trusted, packed files. Background mode cannot see unsaved edits.",
-        )}
-      </p>
-      <button
-        className="primary"
-        disabled={busy || !data?.blender || !path.trim()}
-        onClick={() =>
-          void attempt(async () => {
-            const v = await request<SceneVersion>(id + "/import", {
-              path: path.trim().split("\\").join("/"),
-              camera: camera.trim() || undefined,
-              request: crypto.randomUUID(),
-              confirm: true,
-            });
-            await load();
-            select(v);
-            if (narrow) tab("closed");
-          })
-        }
-      >
-        {data && !data.blender ? t("未找到 Blender", "Blender unavailable") : t("读取并渲染副本", "Render copy")}
-      </button>
+      <details className="st-import">
+        <summary>
+          <ChevronDown size={14} />
+          {t("导入其他副本", "Import another copy")}
+        </summary>
+        {importForm}
+      </details>
       {picked && (
         <>
           <label>
@@ -516,96 +495,107 @@ function Session({
           )}
         </>
       )}
-      {inspector}
+      {picked && inspector}
     </>
   );
   return (
     <>
-      {left && !wide && (
-        <aside className="st-left">
-          {navigation}
-          <div className="st-pad st-grow">
-            <label>{t("场景版本", "Versions")}</label>
-            {[...versions].reverse().map((v, i) => (
-              <button className="st-version" key={v.id} aria-pressed={picked === v} onClick={() => select(v)}>
-                <Picture hs={hs} path={id + "/images/" + v.image} alt={v.report.camera} />
-                <span>
-                  V{versions.length - i} {base === v ? " · ✓" : ""}
-                  <small>
-                    {v.report.camera} · {new Date(v.created).toLocaleTimeString()}
-                  </small>
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="st-pad">
+      {navigation &&
+        createPortal(
+          <div className="wb-scene-links">
+            {versions.length > 0 && (
+              <details open>
+                <summary className="wb-section">
+                  <span>{t("场景版本", "Versions")}</span>
+                  <ChevronDown size={14} />
+                </summary>
+                {[...versions].reverse().map((v, i) => (
+                  <button className="st-version" key={v.id} aria-pressed={picked === v} onClick={() => select(v)}>
+                    <Picture hs={hs} path={id + "/images/" + v.image} alt={v.report.camera} />
+                    <span>
+                      V{versions.length - i}
+                      {base === v ? " · " + t("当前基线", "Baseline") : ""}
+                      <small>
+                        {v.report.camera} ·{" "}
+                        {new Date(v.created).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      </small>
+                    </span>
+                  </button>
+                ))}
+              </details>
+            )}
             <button
-              className="st-item"
+              className="wb-link"
               onClick={() => {
                 configure(true);
                 tab("overview");
-                if (narrow) showLeft(false);
+                enlarge(false);
+                onNavigate();
               }}
             >
               <Settings2 size={16} />
               {t("连接与设置", "Connections")}
             </button>
-          </div>
-        </aside>
-      )}
-      <main>
-        <header>
-          <div className="st-row">
-            <button
-              title={t("项目栏", "Projects")}
-              onClick={() => {
-                enlarge(false);
-                showLeft(!left);
-                if (narrow) tab("closed");
-              }}
-            >
-              <PanelLeft size={17} />
+          </div>,
+          navigation,
+        )}
+      <main data-maximized={wide}>
+        <StudioHeader
+          title={data?.session.title ?? "…"}
+          chrome={{
+            ...chrome,
+            sidebarHidden: wide || chrome.sidebarHidden,
+            onToggleSidebar: () => {
+              if (!wide || chrome.sidebarHidden) chrome.onToggleSidebar();
+              enlarge(false);
+              if (narrow) tab("closed");
+            },
+          }}
+        >
+          {base && (
+            <button aria-pressed={modeling} onClick={() => model(!modeling)}>
+              <Box size={16} />
+              {t("建模", "Modeling")}
             </button>
-            <strong>{data?.session.title ?? "…"}</strong>
+          )}
+          <div className="st-row">
             {base && (
-              <button aria-pressed={modeling} onClick={() => model(!modeling)}>
-                <Box size={16} />
-                {t("建模", "Modeling")}
+              <button
+                disabled={!history[0] || busy}
+                title={t("撤回采用", "Undo adoption")}
+                onClick={() =>
+                  void attempt(async () => {
+                    const old = versions.find((v) => v.id === history[0])!;
+                    await adopt(old);
+                    setHistory(history.slice(1));
+                  })
+                }
+              >
+                <RotateCcw size={15} />
               </button>
             )}
-          </div>
-          <div className="st-row">
             <button
-              disabled={!history[0] || busy}
-              title={t("撤回采用", "Undo adoption")}
-              onClick={() =>
-                void attempt(async () => {
-                  const old = versions.find((v) => v.id === history[0])!;
-                  await adopt(old);
-                  remember(history.slice(1));
-                })
-              }
+              title={wide ? t("还原布局", "Restore layout") : t("最大化", "Maximize")}
+              onClick={() => enlarge(!wide)}
             >
-              <RotateCcw size={15} />
-            </button>
-            <button title={t("最大化", "Maximize")} onClick={() => enlarge(!wide)}>
               {wide ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
             <button
-              title={t("协作栏", "Inspector")}
+              aria-pressed={!wide && pane !== "closed" && !!(picked || settings)}
+              title={picked ? t("协作栏", "Inspector") : t("连接与设置", "Connections")}
               onClick={() => {
                 enlarge(false);
-                tab(pane === "closed" || wide ? "overview" : "closed");
-                if (narrow) showLeft(false);
+                if (!picked && !settings) {
+                  configure(true);
+                  tab("overview");
+                } else tab(pane === "closed" || wide ? "overview" : "closed");
+                if (narrow) onNavigate();
               }}
             >
               <PanelRight size={16} />
             </button>
-            <button title={t("返回 Work", "Back to Work")} onClick={close}>
-              <X size={16} />
-            </button>
           </div>
-        </header>
+        </StudioHeader>
         <div className="st-talk">
           {modeling && base ? (
             <Lantern {...{ hs, t, id, request }} base={base.id} mode={draft.mode} goal={draft.text} />
@@ -629,23 +619,9 @@ function Session({
             </>
           ) : (
             <div className="st-blank">
-              <Box size={36} />
-              <h2>{t("在副本中创作", "Create on a copy")}</h2>
-              <p>
-                {t(
-                  "选择一个已保存的 Blender 工程，从当前镜头开始。",
-                  "Start from a saved Blender scene and its active camera.",
-                )}
-              </p>
-              <button
-                onClick={() => {
-                  configure(false);
-                  tab("overview");
-                }}
-              >
-                <Columns2 size={15} />
-                {t("打开场景检查", "Open inspector")}
-              </button>
+              <SceneMark />
+              <h2>{t("导入 Blender 场景", "Import a Blender scene")}</h2>
+              {data && importForm}
             </div>
           )}
         </div>
@@ -656,106 +632,108 @@ function Session({
             </p>
           )}
           {busy && <p role="status">{t("处理中…", "Working…")}</p>}
-          <div className="st-compose">
-            <div className="st-chips">
-              {draft.refs.map((r) => (
-                <button
-                  key={r.id}
-                  title={r.name}
-                  onClick={() => update({ refs: draft.refs.filter((i) => i.id !== r.id) })}
-                >
-                  <Picture hs={hs} path={id + "/images/" + r.id} alt={r.name} /> ×
-                </button>
-              ))}
-              {draft.objects.map((o) => (
-                <button key={o} onClick={() => update({ objects: draft.objects.filter((n) => n !== o) })}>
-                  {o} ×
-                </button>
-              ))}
-            </div>
-            <textarea
-              aria-label={t("主对话", "Main conversation")}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.nativeEvent.isComposing &&
-                  (e.metaKey || e.ctrlKey) &&
-                  !busy &&
-                  base &&
-                  (running || picked === base)
-                ) {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-              value={draft.text}
-              onChange={(e) => update({ text: e.target.value })}
-              placeholder={t("描述要改动的画面与保持项…", "Describe what should change and what to preserve…")}
-            />
-            <div className="st-row st-tools">
-              <label className="st-add" title={t("添加参考图", "Add reference")}>
-                <ImagePlus size={17} />
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  disabled={busy}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = "";
-                    if (file) void attempt(() => upload(file));
-                  }}
-                />
-              </label>
-              <select
-                disabled={running}
-                aria-label="Mode"
-                value={draft.mode}
-                onChange={(e) => update({ mode: e.target.value as Draft["mode"] })}
-              >
-                <option value="orchestrator">Orchestrator</option>
-                <option value="swarm">Swarm</option>
-              </select>
-              <button
-                onClick={() => {
-                  configure(true);
-                  tab("overview");
+          {base && (
+            <div className="st-compose">
+              <div className="st-chips">
+                {draft.refs.map((r) => (
+                  <button
+                    key={r.id}
+                    title={r.name}
+                    onClick={() => update({ refs: draft.refs.filter((i) => i.id !== r.id) })}
+                  >
+                    <Picture hs={hs} path={id + "/images/" + r.id} alt={r.name} /> ×
+                  </button>
+                ))}
+                {draft.objects.map((o) => (
+                  <button key={o} onClick={() => update({ objects: draft.objects.filter((n) => n !== o) })}>
+                    {o} ×
+                  </button>
+                ))}
+              </div>
+              <textarea
+                aria-label={t("主对话", "Main conversation")}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.nativeEvent.isComposing &&
+                    (e.metaKey || e.ctrlKey) &&
+                    !busy &&
+                    base &&
+                    (running || picked === base)
+                  ) {
+                    e.preventDefault();
+                    submit();
+                  }
                 }}
-              >
-                <Settings2 size={15} /> {t("模型", "Models")}
-              </button>
-              {!running && (
+                value={draft.text}
+                onChange={(e) => update({ text: e.target.value })}
+                placeholder={t("描述要改动的画面与保持项…", "Describe what should change and what to preserve…")}
+              />
+              <div className="st-row st-tools">
+                <label className="st-add" title={t("添加参考图", "Add reference")}>
+                  <ImagePlus size={17} />
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={busy}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) void attempt(() => upload(file));
+                    }}
+                  />
+                </label>
                 <select
-                  aria-label={t("返工上限", "Revision limit")}
-                  value={limit}
-                  onChange={(e) => cap(Number(e.target.value))}
+                  disabled={running}
+                  aria-label="Mode"
+                  value={draft.mode}
+                  onChange={(e) => update({ mode: e.target.value as Draft["mode"] })}
                 >
-                  {[0, 1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>
-                      {t("返工", "Retries")} {n}
-                    </option>
-                  ))}
+                  <option value="orchestrator">Orchestrator</option>
+                  <option value="swarm">Swarm</option>
                 </select>
-              )}
-              <button
-                className="primary"
-                style={{ marginLeft: "auto" }}
-                disabled={
-                  busy ||
-                  !base ||
-                  modeling ||
-                  !draft.text.trim() ||
-                  (!running && picked !== base) ||
-                  (running && task?.phase === "render")
-                }
-                onClick={submit}
-              >
-                {running ? t("追加要求", "Follow up") : t("发送", "Send")} ↑
-              </button>
+                <button
+                  onClick={() => {
+                    configure(true);
+                    tab("overview");
+                  }}
+                >
+                  <Settings2 size={15} /> {t("模型", "Models")}
+                </button>
+                {!running && (
+                  <select
+                    aria-label={t("返工上限", "Revision limit")}
+                    value={limit}
+                    onChange={(e) => cap(Number(e.target.value))}
+                  >
+                    {[0, 1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {t("返工", "Retries")} {n}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  className="primary"
+                  style={{ marginLeft: "auto" }}
+                  disabled={
+                    busy ||
+                    !base ||
+                    modeling ||
+                    !draft.text.trim() ||
+                    (!running && picked !== base) ||
+                    (running && task?.phase === "render")
+                  }
+                  onClick={submit}
+                >
+                  {running ? t("追加要求", "Follow up") : t("发送", "Send")} ↑
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </footer>
       </main>
-      {!wide && pane !== "closed" && (
+      {!wide && pane !== "closed" && (picked || settings) && (
         <>
           <button className="st-shade" aria-label="Close" onClick={() => tab("closed")} />
           <div className="st-dock" style={{ "--workspace-dock-width": size + "px" } as CSSProperties}>
@@ -765,14 +743,16 @@ function Session({
               mode={pane}
               overview={
                 <>
-                  <div className="st-row st-switch">
-                    <button aria-pressed={!settings} onClick={() => configure(false)}>
-                      {t("场景", "Scene")}
-                    </button>
-                    <button aria-pressed={settings} onClick={() => configure(true)}>
-                      {t("模型", "Models")}
-                    </button>
-                  </div>
+                  {picked && (
+                    <div className="st-row st-switch">
+                      <button aria-pressed={!settings} onClick={() => configure(false)}>
+                        {t("场景", "Scene")}
+                      </button>
+                      <button aria-pressed={settings} onClick={() => configure(true)}>
+                        {t("模型", "Models")}
+                      </button>
+                    </div>
+                  )}
                   {panel}
                 </>
               }
@@ -784,7 +764,7 @@ function Session({
                   : {
                       size,
                       min: 300,
-                      max: Math.max(300, innerWidth - (left ? 660 : 435)),
+                      max: Math.max(300, Math.floor(innerWidth * 0.42)),
                       label: t("调整协作栏", "Resize inspector"),
                       onResize: resize,
                       onCommit: (n) => localStorage.setItem("studio-width", String(n)),
