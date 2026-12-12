@@ -61,6 +61,11 @@ describe("room and sidebar state", () => {
     expect(roomStatusKey("interrupted", false)).toBe("task_status_paused");
     expect(roomStatusKey("something-new", true)).toBe("work_state_unknown");
   });
+  test("the file browser explains the platform requirement without exposing an internal code", () => {
+    for (const lang of ["en", "zh-CN", "zh-TW"] as const) {
+      expect(tr(lang, "workspace_mutation_platform_unsupported")).toContain("macOS");
+    }
+  });
   test("a blocked workspace removal explains paused work in each locale", () => {
     const code = "workspace_has_active_session";
     expect(tr("zh-CN", code)).toContain("已暂停");

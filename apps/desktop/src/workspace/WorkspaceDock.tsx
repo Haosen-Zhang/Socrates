@@ -13,6 +13,10 @@ import PanelResizeHandle from "../layout/PanelResizeHandle";
 type TreeRow = WorkspaceBrowserEntry & { depth: number };
 const LazyDiffView = lazy(() => import("@git-diff-view/react").then((module) => ({ default: module.DiffView })));
 
+function workspaceError(cause: unknown) {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
 function flattenTree(children: Map<string, WorkspaceBrowserEntry[]>, expanded: Set<string>, parent = "", depth = 0): TreeRow[] {
   const rows: TreeRow[] = [];
   for (const entry of children.get(parent) ?? []) {
@@ -60,7 +64,7 @@ export default function WorkspaceDock({ handshake, workspaceId, mode, overview, 
       return () => { request.current += 1; };
     }
     if (!handshake || !workspaceId) {
-      setError(t("workspace_required_for_tools"));
+      setError("workspace_required_for_tools");
       setLoading(false);
       return () => { request.current += 1; };
     }
@@ -68,12 +72,12 @@ export default function WorkspaceDock({ handshake, workspaceId, mode, overview, 
       setChildren(new Map()); setExpanded(new Set());
       void workspaceInspectionClient.list(handshake, workspaceId).then((result) => {
         if (id === request.current) { setChildren(new Map([["", result.entries]])); setTreeTruncated(result.truncated); }
-      }).catch((cause) => { if (id === request.current) setError(String(cause)); }).finally(() => { if (id === request.current) setLoading(false); });
+      }).catch((cause) => { if (id === request.current) setError(workspaceError(cause)); }).finally(() => { if (id === request.current) setLoading(false); });
     } else {
       void workspaceInspectionClient.status(handshake, workspaceId).then((result) => {
         if (id !== request.current) return;
         setStatus(result); setSelectedDiff(result.files[0]?.relativePath ?? "");
-      }).catch((cause) => { if (id === request.current) setError(String(cause)); }).finally(() => { if (id === request.current) setLoading(false); });
+      }).catch((cause) => { if (id === request.current) setError(workspaceError(cause)); }).finally(() => { if (id === request.current) setLoading(false); });
     }
     return () => { request.current += 1; };
   }, [handshake, workspaceId, mode]);
@@ -84,7 +88,7 @@ export default function WorkspaceDock({ handshake, workspaceId, mode, overview, 
     setLoading(true); setError("");
     void workspaceInspectionClient.diff(handshake, workspaceId, selectedDiff)
       .then((result) => { if (id === diffRequest.current) setDiff(result); })
-      .catch((cause) => { if (id === diffRequest.current) setError(String(cause)); })
+      .catch((cause) => { if (id === diffRequest.current) setError(workspaceError(cause)); })
       .finally(() => { if (id === diffRequest.current) setLoading(false); });
   }, [handshake, workspaceId, mode, selectedDiff]);
 
@@ -101,7 +105,7 @@ export default function WorkspaceDock({ handshake, workspaceId, mode, overview, 
           const result = await workspaceInspectionClient.list(handshake, workspaceId, row.relativePath);
           setChildren((current) => new Map(current).set(row.relativePath, result.entries));
           if (result.truncated) setTruncatedDirectories((current) => new Set(current).add(row.relativePath));
-        } catch (cause) { setError(String(cause)); return; }
+        } catch (cause) { setError(workspaceError(cause)); return; }
       }
     }
     setExpanded(next);
@@ -110,7 +114,7 @@ export default function WorkspaceDock({ handshake, workspaceId, mode, overview, 
     if (!handshake || !workspaceId) return;
     setLoading(true); setError("");
     try { setPreview(await workspaceInspectionClient.preview(handshake, workspaceId, row.relativePath)); }
-    catch (cause) { setError(String(cause)); }
+    catch (cause) { setError(workspaceError(cause)); }
     finally { setLoading(false); }
   };
   const hunks = diff ? patchHunks(diff.patch) : [];
@@ -122,7 +126,7 @@ export default function WorkspaceDock({ handshake, workspaceId, mode, overview, 
       <WorkspaceDockTabs mode={mode} hasWorkspace={!!handshake && !!workspaceId} onSelect={onSelect} />
       <button type="button" className="pixel-workspace-dock__close" aria-label={t("close")} onClick={onClose}>×</button>
     </header>
-    {error && <div role="alert" className="pixel-workspace-dock__error">{error}</div>}
+    {error && <div role="alert" className="pixel-workspace-dock__error">{error.startsWith("workspace_") ? t(error) : error}</div>}
     {mode !== "overview" && loading && <div className="pixel-workspace-dock__empty">{t("loading")}</div>}
     {mode === "overview" ? <div className="pixel-workspace-dock__overview">{overview}</div> : mode === "files" ? <>
       {children.get("") && children.get("")!.length === 0 && !loading && <div className="pixel-workspace-dock__empty">{t("workspace_empty_folder")}</div>}
