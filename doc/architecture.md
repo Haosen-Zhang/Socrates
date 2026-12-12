@@ -1,5 +1,13 @@
 # Socrates 软件架构总览
 
+## 当前 Work 入口
+
+2026-12-13 · 工作台以会话为入口，无需预先导入场景。直接对话由单一主模型回复。Orchestrator 在主导与执行者之间交接。Swarm 使用 Coordinator 分派、成员并行、Verifier 验收和 Coordinator 汇总。三者通过 [消息端点与任务控制](../apps/sidecar/src/studio/routes.ts)落到同一套 SQLite 任务、事件与投递记录中。成员视图按任务与角色取记录，私信不进入公共板。Chat 仍是独立讨论空间。以下历史章节中关于 Manager、Squad、旧路由的说明适用于兼容服务和历史任务。桌面端新建 Native 房间仅用于工作台绑定或单成员执行。
+
+[运行时适配器](../apps/sidecar/src/studio/driver.ts)按任务和角色隔离。每轮工作区工具需要显式开启，模型可提交结构化请求。[工具循环](../apps/sidecar/src/studio/tool-loop.ts)验证并冻结输入，等待当前用户逐项确认，再通过[宿主工具](../apps/sidecar/src/studio/workspace-tools.ts)核对工作区与文件身份。禁止直接批准外部运行时的原生工具。工具结果交还申请角色，后续任务不自动带入这轮问答。场景修改保留独立的候选副本审批。账户额度读取与推理解耦。详见[复验步骤](game-studio-acceptance.md)及[复用组件与协议](workbench-ui-sources.md)。
+
+## 历次功能与兼容服务
+
 > 2026-11-11：M04–M05 新增独立的 Agent 可用性/工作负载投影、真实 Run/Attempt 时间线、持久指示队列、受限 Leader 再评价与本机 Inbox。复用原 Runtime、RoomCommandService、TeamRunner、账本、审批和事件库；备注不调用模型，提及不改 Owner，未知副作用或费用未结算禁止自动重启。接口与证据见 [M04–M05 验收](multica-m04-m05-acceptance.md)。
 
 > 2026-11-11：M02–M03 新增项目 Squad 与独立 WorkItem。模板、冻结房间绑定、持续负责人、单次执行及人工审核分别持久化；只分配不启动，显式启动复用原 RoomCommandService/Coordinator/Native，详见 [实现与验收](multica-m02-m03-acceptance.md)。
