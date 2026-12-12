@@ -16,3 +16,11 @@ G00 [PR #160](https://github.com/Haosen-Zhang/Socrates/pull/160) e0c2225 [macOS 
 - 起点 7467426。WorkContextBar → Studio.tsx / Art.tsx，沿用 WorkspaceDock、PanelResizeHandle 和主题。工作区导入、镜头比较、区域框、对象、草稿、会话切换、采用及恢复接到真实数据。G02 负责提交生成任务。
 - AttachmentResolver → NativeAgentRuntime → AI SDK；MCP 图片只保留宿主签发引用并向视觉模型发送图像。跨区、过期与无视觉能力走拒绝路径。使用本地捕获端验证了两份不同图片的请求体。
 - 同 G00 的针对性测试 462 通过，冻结安装、类型、lint、build 和差异检查通过。Chromium + 本地隔离 sidecar + Tauri 接口替身实测两种语言下 1440、1024、740 px，区域和草稿保持。未测真实 WebView、登录模型和图片计价。下一步接入双角色和副本审批。
+
+G01 [PR #162](https://github.com/Haosen-Zhang/Socrates/pull/162) ad9583d [macOS 全量通过](https://github.com/Haosen-Zhang/Socrates/actions/runs/48975488702)。Linux 1102 / 227 / 6 / 35，失败名称无新增。复查截图时发现服务端语言覆盖浏览器设置。已在临时 config.toml 切换并断言实际显示文本，重跑全部六张。
+
+## G02 · #163 · codex/g02-studio-orchestrator
+
+- 起点 0ba7d18。迁移 042、studio/tasks.ts、driver.ts、journal.ts、candidate.ts、桌面 Runs.tsx。按全局、项目、会话覆盖，冻结本轮角色、模型、计费来源及 Native 成员配置。接入审核后的八份角色说明。每次只分发选定图像和授权范围，Native 工厂禁用通用工具，原计费 broker 保留。外部通过单独官方会话提出结构化方案。无可用模型时拒绝，审批只授权指定副本。
+- bun scripts/studio/loop.ts 真实 Blender，双受控进程检查角色、审图、复核输入，先调暗，再在新基线上提亮最近两灯及对应发光材料。依据空间和关联识别，重新打开、比对几何摘要、相机和其余对象，图片变化，删除临时回执投影后从文件对账，调用次数不变。独立 bun scripts/studio/verify.ts 接受两份工程和 up 或 down。当前提案范围是成对照明，未匹配灯罩或共享材质时拒绝。
+- 定向 464 通过，含 Native 运行时替身流、混合传输、拒绝、缺图、额度、错灯、相机和未改动反例。类型、lint、build、diff 检查通过。Chromium 中英文双行设置、对比和任务历史通过。未验证真实审美、付费模型、IDE 和《潮门》。下一步 G03 编排与团队投影。

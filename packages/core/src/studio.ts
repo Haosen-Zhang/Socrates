@@ -67,6 +67,12 @@ export interface SceneObject {
   selected: boolean;
   location: number[];
   energy: number | null;
+  geometry?: string;
+  transform?: number[][];
+  lightType?: string;
+  emission?: number | null;
+  pairedLight?: string | null;
+  writable?: boolean;
 }
 export interface SceneReport {
   version: string;
@@ -99,4 +105,54 @@ export interface SceneVersion {
   report: SceneReport;
   created: string;
   requestCamera?: string;
+  changes?: LightingEdit[];
+  checks?: string[];
+  recovery?: string;
+}
+
+export type LightingEdit = { light: string; factor: number };
+export type StudioJobStatus =
+  | "running"
+  | "approval"
+  | "paused"
+  | "quota"
+  | "interrupted"
+  | "cancelled"
+  | "failed"
+  | "ready"
+  | "needs_review";
+export type Speaker = StudioRole | "user" | "host";
+export interface BoardEvent {
+  runId: string;
+  seq: number;
+  workId: string;
+  author: Speaker;
+  recipients: Speaker[];
+  kind: string;
+  baseRevision: string;
+  artifactRefs: string[];
+  replyTo?: string;
+  eventKey: string;
+  text: string;
+  at: string;
+  usage?: { total?: number; cost?: number; currency?: string };
+  private?: boolean;
+}
+export interface StudioTask {
+  id: string;
+  session: string;
+  mode: StudioMode;
+  goal: string;
+  base: string;
+  status: StudioJobStatus;
+  phase: string;
+  roles: Partial<Record<StudioRole, FrozenRole>>;
+  revisions: number;
+  limit: number;
+  candidate?: string;
+  plan?: string;
+  edits?: LightingEdit[];
+  review?: string;
+  error?: string;
+  epoch: number;
 }

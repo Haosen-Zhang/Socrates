@@ -140,7 +140,7 @@ const runtimes = new RuntimeManager(db, executionEvents);
 const leases = new WorkspaceLeaseManager(db, crypto.randomUUID());
 registerOfficialRuntimes(runtimes);
 const studio = new StudioStore(db,defaultDataDir(),workspaces,leases,attachments);
-app.route("/studio",studioRoutes(studio));
+app.route("/studio",studioRoutes(studio,runtimes));
 runtimes.register("native_ai_sdk", (input) => {
   const session = sessions.get(input.sessionId);
   if (!session) throw new Error("native_session_not_found");
@@ -150,15 +150,16 @@ runtimes.register("native_ai_sdk", (input) => {
   const profile = (input.runtimeOptions?.runProfile as RunProfile | undefined)
     ?? resolveSessionRunProfile(db, input.sessionId, input.agentId);
   if (profile.agentId !== input.agentId) throw new Error("run_profile_member_mismatch");
-  if (session.kind === "cowork" && profile.modelCapabilities.toolCalling === false) throw new Error("native_model_tools_unsupported");
+  const studioRole = typeof input.runtimeOptions?.studioRole === "string" ? input.runtimeOptions.studioRole : null;
+  if (!studioRole && session.kind === "cowork" && profile.modelCapabilities.toolCalling === false) throw new Error("native_model_tools_unsupported");
   const provider = db.query<{
     type: ProviderType; base_url: string; api_key_ref: string; enabled: number;
   }, [string]>("SELECT type, base_url, api_key_ref, enabled FROM providers WHERE id = ?").get(profile.providerId);
   if (!provider || provider.enabled !== 1) throw new Error("native_provider_unavailable");
   const apiKey = secrets.get(provider.api_key_ref);
   if (!apiKey) throw new Error("native_provider_key_missing");
-  const mcpDefinitions = workspace && session.kind === "cowork" ? mcp.definitionsFor(workspace.id, { effects: ["allow", "ask"] }) : [];
-  const builtinTools = workspace && session.kind === "cowork" ? createNativeBuiltinTools(new WorkspacePathPolicy(workspace.canonicalPath), toolOutputs, {
+  const mcpDefinitions = !studioRole && workspace && session.kind === "cowork" ? mcp.definitionsFor(workspace.id, { effects: ["allow", "ask"] }) : [];
+  const builtinTools = !studioRole && workspace && session.kind === "cowork" ? createNativeBuiltinTools(new WorkspacePathPolicy(workspace.canonicalPath), toolOutputs, {
     sessionId: input.sessionId, workspaceIdentity: workspace.identityHash,
   }) : [];
   const registry = new ToolRegistry([...builtinTools, ...mcpDefinitions]);
@@ -170,7 +171,7 @@ runtimes.register("native_ai_sdk", (input) => {
     modelId: profile.modelId,
     fetchImpl: proxiedFetch,
   });
-  const allowedCapabilities: ToolCapability[] = session.kind === "chat" ? [] : ["workspace_read", "workspace_write", "shell", "mcp"];
+  const allowedCapabilities: ToolCapability[] = studioRole || session.kind === "chat" ? [] : ["workspace_read", "workspace_write", "shell", "mcp"];
   if (!sessions.get(input.sessionId)) throw new Error("native_session_not_found");
   const actionFor = (definition: ToolDefinition): PermissionAction => {
     if (definition.name === "run_shell" || definition.capability === "shell") return "shell.execute";
@@ -194,7 +195,7 @@ runtimes.register("native_ai_sdk", (input) => {
       return record.id;
     } : undefined,
     workspaceIdentity: workspace?.identityHash ?? `chat:${session.id}`,
-    system: [profile.role, profile.systemPrompt,adaptiveEvidenceContext(input.runtimeOptions?.adaptiveHandoff)].filter(Boolean).join("\n\n"),
+    system: studioRole ?? [profile.role, profile.systemPrompt,adaptiveEvidenceContext(input.runtimeOptions?.adaptiveHandoff)].filter(Boolean).join("\n\n"),
     registry,
     executor,
     stream: createAiSdkNativeStream(model, undefined, { providerType: provider.type, modelId: profile.modelId, baseUrl: provider.base_url,

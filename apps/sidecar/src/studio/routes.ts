@@ -1,3 +1,6 @@
+import { Driver } from "./driver";
+import { Tasks, controlSchema, startSchema } from "./tasks";
+import type { RuntimeManager } from "../runtime/runtime-manager";
 import { Hono } from "hono";
 import { z } from "zod";
 import { studioRoles } from "@socrates/core";
@@ -15,7 +18,7 @@ const binding = z
     subscriptionOnly: z.boolean().optional(),
   })
   .strict();
-export function studioRoutes(store: StudioStore) {
+export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
   const app = new Hono();
   app.onError((e, c) =>
     c.json(
@@ -81,5 +84,19 @@ export function studioRoutes(store: StudioStore) {
       "X-Content-Type-Options": "nosniff",
     });
   });
+  if (manager) {
+    const tasks = new Tasks(store, new Driver(store, manager));
+    app.post("/:session/tasks", async (c) =>
+      c.json(await tasks.start(c.req.param("session"), startSchema.parse(await c.req.json()))),
+    );
+    app.get("/:session/tasks", (c) => c.json(tasks.history(c.req.param("session"))));
+    app.get("/:session/tasks/:id", (c) => {
+      const t = tasks.get(c.req.param("session"), c.req.param("id"));
+      return c.json({ task: t, events: tasks.events(t) });
+    });
+    app.post("/:session/tasks/:id", async (c) =>
+      c.json(tasks.control(c.req.param("session"), c.req.param("id"), controlSchema.parse(await c.req.json()))),
+    );
+  }
   return app;
 }

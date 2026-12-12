@@ -1,3 +1,4 @@
+import { Connections, Summary, active, Log, useRuns } from "./Runs";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -258,6 +259,9 @@ function Session({
       working(false);
     }
   };
+  const { task, events, control, refresh, list } = useRuns(id, request, load, choose, fail);
+  const [limit, cap] = useState(2);
+  const running = active(list[0]);
   const versions = data?.versions ?? [];
   const base = versions.find((v) => v.id === data?.session.baseline);
   const picked = versions.find((v) => v.id === current) ?? base;
@@ -291,6 +295,38 @@ function Session({
     if (!/^image\/(png|jpeg|webp)$/.test(img.mediaType)) throw Error("studio_invalid_image");
     edit((d) => ({ ...d, refs: [...d.refs.filter((i) => i.id !== img.id), { id: img.id, name: file.name }] }));
   };
+  const submit = () =>
+    void attempt(async () => {
+      if (!base || !draft.text.trim()) return;
+      const warning = t(
+        "将按已选角色发送指令和场景图，可能消耗订阅或 API 费用。继续吗？",
+        "Share the instruction and scene images with the chosen roles? Subscription or API charges may apply.",
+      );
+      if (!window.confirm(warning)) return;
+      if (running) await control("append", draft.text);
+      else {
+        const body = {
+          base: base.id,
+          mode: draft.mode,
+          goal: draft.text,
+          objects: draft.objects,
+          region: draft.region,
+          refs: draft.refs.map((r) => r.id),
+          limit,
+          confirm: true,
+        };
+        const key = "studio-send." + id;
+        const last = JSON.parse(sessionStorage.getItem(key) ?? "null");
+        const requestId = last?.body === JSON.stringify(body) ? last.request : crypto.randomUUID();
+        sessionStorage.setItem(key, JSON.stringify({ request: requestId, body: JSON.stringify(body) }));
+        await request(id + "/tasks", { ...body, request: requestId });
+        sessionStorage.removeItem(key);
+        await refresh();
+      }
+      update({ text: "", objects: [], region: undefined, refs: [] });
+      configure(false);
+      if (!narrow) tab("overview");
+    });
   const inspector = (
     <div className="st-inspector">
       <h3>
@@ -379,7 +415,32 @@ function Session({
       )}
     </div>
   );
-  const panel = settings ? <Connections {...{ t, id, request, data, load }} /> : inspector;
+  const panel = settings ? (
+    <Connections {...{ t, id, request, data, load }} mode={draft.mode} />
+  ) : (
+    <>
+      {task && (
+        <>
+          <div className="st-inspector">
+            <select
+              disabled={running}
+              aria-label="Task"
+              value={task.id}
+              onChange={(e) => void refresh(e.target.value).catch((e) => fail(String(e)))}
+            >
+              {list.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.goal.slice(0, 40)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Log {...{ t, task, events }} />
+        </>
+      )}
+      {inspector}
+    </>
+  );
   return (
     <>
       {left && !wide && (
@@ -469,7 +530,8 @@ function Session({
               </div>
               <Art
                 key={picked.id}
-                {...{ hs, t, prev, busy }}
+                {...{ hs, t, prev }}
+                busy={busy || running}
                 session={id}
                 v={picked}
                 region={draft.region}
@@ -477,6 +539,7 @@ function Session({
                 isBase={base === picked}
                 adopt={() => void attempt(() => adopt(picked))}
               />
+              {task && <Summary {...{ task, t, busy }} send={(a) => void attempt(() => control(a))} />}
             </>
           ) : (
             <div className="st-blank">
@@ -526,6 +589,19 @@ function Session({
             </div>
             <textarea
               aria-label={t("主对话", "Main conversation")}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  (e.metaKey || e.ctrlKey) &&
+                  !busy &&
+                  base &&
+                  (running || picked === base)
+                ) {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
               value={draft.text}
               onChange={(e) => update({ text: e.target.value })}
               placeholder={t("描述要改动的画面与保持项…", "Describe what should change and what to preserve…")}
@@ -545,6 +621,7 @@ function Session({
                 />
               </label>
               <select
+                disabled={running}
                 aria-label="Mode"
                 value={draft.mode}
                 onChange={(e) => update({ mode: e.target.value as Draft["mode"] })}
@@ -559,6 +636,33 @@ function Session({
                 }}
               >
                 <Settings2 size={15} /> {t("模型", "Models")}
+              </button>
+              {!running && (
+                <select
+                  aria-label={t("返工上限", "Revision limit")}
+                  value={limit}
+                  onChange={(e) => cap(Number(e.target.value))}
+                >
+                  {[0, 1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>
+                      {t("返工", "Retries")} {n}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                className="primary"
+                style={{ marginLeft: "auto" }}
+                disabled={
+                  busy ||
+                  !base ||
+                  !draft.text.trim() ||
+                  (!running && picked !== base) ||
+                  (running && task?.phase === "render")
+                }
+                onClick={submit}
+              >
+                {running ? t("追加要求", "Follow up") : t("发送", "Send")} ↑
               </button>
             </div>
           </div>
@@ -604,54 +708,5 @@ function Session({
         </>
       )}
     </>
-  );
-}
-
-import { type Request } from "./model";
-import type { StudioConnection } from "@socrates/core";
-function Connections({
-  t,
-  id,
-  request,
-  data,
-}: {
-  t: Lang;
-  id: string;
-  request: Request;
-  data?: View;
-  load: () => Promise<void>;
-}) {
-  const [info, set] = useState<StudioConnection[]>([]),
-    [pending, wait] = useState(false);
-  return (
-    <div className="st-inspector">
-      <h3>{t("运行时", "Runtimes")}</h3>
-      <p>{t("仅握手，不发起模型推理。", "Handshake only. No inference.")}</p>
-      <button
-        disabled={pending}
-        onClick={async () => {
-          wait(true);
-          try {
-            set(
-              await Promise.all(
-                ["codex", "antigravity"].map((runtime) => request<StudioConnection>(id + "/probe", { runtime })),
-              ),
-            );
-          } finally {
-            wait(false);
-          }
-        }}
-      >
-        {pending ? "…" : t("检测本机连接", "Check local connections")}
-      </button>
-      {[...(data ? [data.native] : []), ...info].map((c) => (
-        <div className="st-info" key={c.runtime}>
-          <strong>{c.runtime}</strong>
-          <small>
-            {c.status} · {c.funding} · {c.models.length} {t("个模型", "models")}
-          </small>
-        </div>
-      ))}
-    </div>
   );
 }

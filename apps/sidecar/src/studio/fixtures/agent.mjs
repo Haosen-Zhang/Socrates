@@ -41,7 +41,19 @@ for await (const line of inputs) {
   }
   if (method === "turn/start") ok({ turn: { id: "turn" } });
   if (behavior === "wait") continue;
-  const text = "controlled";
+  let text = "controlled";
+  if (behavior === "studio") {
+    const { params } = JSON.parse(line);
+    const parts = params.input ?? params.prompt;
+    const spec = JSON.parse(parts[0].text.split("\n").at(-1));
+    const lights = spec.pairs.slice(0,2).map(p=>p.light);
+    const factor = spec.goal.includes("dim") ? .48 : 1.85;
+    if (spec.stage === "plan" && parts.length>=2)
+      text = JSON.stringify({plan:"Adjust the closest two pairs, retaining framing.",allowed:lights});
+    if (spec.stage === "proposal") text = JSON.stringify({edits:lights.map(light=>({light,factor}))});
+    if (spec.stage === "review" && parts.length>=3)
+      text = JSON.stringify({decision:"ask",review:"Controlled transport received both frames. Human visual review required."});
+  }
   if (kind === "codex") {
     send({ method: "item/agentMessage/delta", params: { threadId: thread, turnId: "turn", delta: text } });
     send({ method: "turn/completed", params: { threadId: thread, turn: { id: "turn", status: "completed" } } });

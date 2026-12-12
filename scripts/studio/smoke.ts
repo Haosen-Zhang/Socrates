@@ -5,7 +5,7 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import { program, subprocessEnv } from "../../apps/sidecar/src/studio/programs";
 import { digest } from "../../apps/sidecar/src/studio/blender";
-const home = mkdtempSync(join(tmpdir(), "socrates-smoke-"));
+export const home = mkdtempSync(join(tmpdir(), "socrates-smoke-"));
 const path = join(home, "project");
 mkdirSync(path);
 const source = join(path, "Courtyard.blend");
