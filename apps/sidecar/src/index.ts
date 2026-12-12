@@ -1,3 +1,6 @@
+import { registerOfficialRuntimes } from "./studio/external";
+import { StudioStore } from "./studio/store";
+import { studioRoutes } from "./studio/routes";
 import { WorkInteractionService } from "./services/work-interactions";
 import { InboxService } from "./services/inbox";
 import { interactionRoutes, inboxRoutes } from "./routes/work-interactions";
@@ -135,6 +138,9 @@ const mcpStore = new McpStore(db, secrets);
 const mcp = new McpManager(db, mcpStore, new OfficialMcpClientAdapter(proxiedFetch));
 const runtimes = new RuntimeManager(db, executionEvents);
 const leases = new WorkspaceLeaseManager(db, crypto.randomUUID());
+registerOfficialRuntimes(runtimes);
+const studio = new StudioStore(db,defaultDataDir(),workspaces,leases,attachments);
+app.route("/studio",studioRoutes(studio));
 runtimes.register("native_ai_sdk", (input) => {
   const session = sessions.get(input.sessionId);
   if (!session) throw new Error("native_session_not_found");

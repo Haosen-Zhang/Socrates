@@ -457,3 +457,7 @@ M06 review correction final gate: **1322 pass / 0 fail / 24185 assertions / 228 
 - Final code verification:1329 tests pass/0fail; typecheck, lint and desktop build pass. Fresh corrected browser runs18+15=33;74 unaffected baseline checks explicitly retained. Both READMEs have39 verified local links/anchors, unchanged original images and wide/narrow visual checks. Final source/artifact hashes were checked again by the reviewer and parent.
 - Execution decisions: the user's standing automatic-PR instruction takes precedence over the prompt pack's default no-push rule; only the feature branch/PR was submitted, and the PR can be closed without merging. Retained the source-preview evidence boundary: paid-provider quality, native/OS accessibility, cross-platform, multi-hour load and redistribution approval are not established; broader release readiness requires those additional checks.
 - Next steps before a distributable release: resolve the11 installed-package notice omissions/undeclared license and root project license, audit Rust binary attribution, and verify native packaging, OS IME/screen-reader and clean-machine behavior. No undisclosed production-provider testing or private uploads.
+
+## G00–G05 游戏场景工作台
+
+增量交付及验收见 [进度](doc/game-studio-progress.md)。
