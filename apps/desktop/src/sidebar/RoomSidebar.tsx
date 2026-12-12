@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { Box, Cuboid, FolderPlus, Layers, Search, X } from "lucide-react";
+import { Box, FolderPlus, Layers, Search, X } from "lucide-react";
 import type { WorkSurface } from "../work/workbench";
 import type { WorkContext } from "../work/workNavigation";
 import type { ConversationSession, WorkspaceRecord } from "@socrates/core";
@@ -181,7 +181,7 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
       >
         {!collapsed && <PanelResizeHandle edge="end" size={width} min={180} max={maxWidth} label={t("resize_sidebar")} onResize={onResize} onCommit={onCommit} />}
         <div className="pixel-sidebar-brand" data-tauri-drag-region>
-          <Cuboid size={23} strokeWidth={1.85} />
+          <img src="/icons/socrates.png" alt="" width={32} height={32} draggable={false} data-tauri-drag-region />
           <span data-tauri-drag-region>Socrates</span>
         </div>
         <ModeSegmented mode={mode} onChange={next=>{
