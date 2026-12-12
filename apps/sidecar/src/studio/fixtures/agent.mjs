@@ -1,0 +1,55 @@
+// Isolated protocol peer, never uses a vendor executable or network.
+import { createInterface } from "node:readline";
+import { appendFileSync } from "node:fs";
+const [, , kind, behavior, trace] = process.argv;
+const send = (value) => console.log(JSON.stringify({ jsonrpc: "2.0", ...value }));
+const thread = "controlled-" + kind;
+const model = "test-model";
+const inputs = createInterface({ input: process.stdin });
+for await (const line of inputs) {
+  const { method, id } = JSON.parse(line);
+  if (trace) appendFileSync(trace, line + "\n");
+  const ok = (result) => send({ id, result });
+  if (!method) continue;
+  if (method === "initialize")
+    ok({
+      userAgent: "test/1",
+      protocolVersion: 1,
+      agentCapabilities: { loadSession: true, promptCapabilities: { image: true } },
+    });
+  if (method === "account/read") ok({ account: { type: "chatgpt", planType: "plus" } });
+  if (method === "model/list")
+    ok({ data: [{ model, supportedReasoningEfforts: [{ reasoningEffort: "low" }], inputModalities: ["image"] }] });
+  if (method === "session/new" || method === "session/load")
+    ok({ sessionId: thread, models: { availableModels: [{ modelId: model, name: model }] } });
+  if (method === "session/set_model") ok({});
+  if (method === "thread/start" || method === "thread/resume") ok({ thread: { id: thread } });
+  if (method === "turn/interrupt") ok({});
+  if (method !== "turn/start" && method !== "session/prompt") continue;
+  if (behavior === "exit") process.exit(4);
+  if (behavior === "deny") {
+    send({
+      method: kind === "codex" ? "item/commandExecution/requestApproval" : "session/request_permission",
+      params: {},
+      id: 811,
+    });
+    continue;
+  }
+  if (behavior === "quota") {
+    send({ id, error: { code: 429, message: "quota exceeded" } });
+    continue;
+  }
+  if (method === "turn/start") ok({ turn: { id: "turn" } });
+  if (behavior === "wait") continue;
+  const text = "controlled";
+  if (kind === "codex") {
+    send({ method: "item/agentMessage/delta", params: { threadId: thread, turnId: "turn", delta: text } });
+    send({ method: "turn/completed", params: { threadId: thread, turn: { id: "turn", status: "completed" } } });
+  } else {
+    send({
+      method: "session/update",
+      params: { sessionId: thread, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } },
+    });
+    ok({ stopReason: "end_turn" });
+  }
+}

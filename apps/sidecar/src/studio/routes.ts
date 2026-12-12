@@ -1,0 +1,85 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import { studioRoles } from "@socrates/core";
+import { program } from "./programs";
+import { probe } from "./external";
+import type { StudioStore } from "./store";
+
+const id = z.string().min(1).max(250);
+const binding = z
+  .object({
+    runtime: z.enum(["native_ai_sdk", "codex", "antigravity"]),
+    model: id,
+    effort: id.optional(),
+    agentId: id.optional(),
+    subscriptionOnly: z.boolean().optional(),
+  })
+  .strict();
+export function studioRoutes(store: StudioStore) {
+  const app = new Hono();
+  app.onError((e, c) =>
+    c.json(
+      {
+        error:
+          e instanceof z.ZodError
+            ? "studio_invalid_request"
+            : /^(studio_|workspace_|attachment_|cost_budget_)[a-z0-9_]+$/.test(e.message)
+              ? e.message
+              : "studio_operation_failed",
+      },
+      409,
+    ),
+  );
+  app.get("/sessions", (c) => c.json(store.list(id.parse(c.req.query("workspace")))));
+  app.post("/sessions", async (c) => {
+    const body = z.object({ workspace: id, title: id, room: id.nullable() }).parse(await c.req.json());
+    return c.json(store.create(body.workspace, body.title, body.room));
+  });
+  app.get("/:session", (c) => {
+    const s = store.session(c.req.param("session"));
+    return c.json({
+      session: s,
+      settings: store.settings(s),
+      versions: store.versions(s.id),
+      native: store.native(s),
+      blender: !!program("blender"),
+    });
+  });
+  app.post("/:session/probe", async (c) => {
+    store.session(c.req.param("session"));
+    const { runtime } = z.object({ runtime: z.enum(["codex", "antigravity"]) }).parse(await c.req.json());
+    return c.json(await probe(runtime));
+  });
+  app.put("/:session/bindings", async (c) => {
+    const body = z
+      .object({
+        level: z.enum(["global", "project", "session"]),
+        bindings: z.partialRecord(z.enum(studioRoles), binding),
+      })
+      .parse(await c.req.json());
+    const s = store.session(c.req.param("session"));
+    store.bind(s, body.level, body.bindings);
+    return c.json(store.settings(s));
+  });
+  app.post("/:session/import", async (c) => {
+    const body = z
+      .object({ path: id, camera: id.optional(), request: z.uuid(), confirm: z.literal(true) })
+      .parse(await c.req.json());
+    return c.json(await store.importScene(c.req.param("session"), body.path, body.request, body.camera));
+  });
+  app.post("/:session/promote", async (c) => {
+    const body = z.object({ base: id, target: id }).parse(await c.req.json());
+    store.promote(c.req.param("session"), body.base, body.target);
+    return c.json({ ok: true });
+  });
+  app.get("/:session/images/:image", (c) => {
+    const s = store.session(c.req.param("session"));
+    const { bytes, mediaType } = store.image(s, c.req.param("image"));
+    return c.body(new Uint8Array(bytes), 200, {
+      "Content-Type": mediaType,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+  });
+  return app;
+}
