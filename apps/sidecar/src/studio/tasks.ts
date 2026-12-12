@@ -1,0 +1,320 @@
+import { z } from "zod";
+import type { StudioTask, StudioRole, SceneVersion } from "@socrates/core";
+import { Journal, type Note } from "./journal";
+import { digest } from "./blender";
+import { assertCurrent, candidate, patch, targets } from "./candidate";
+import type { StudioDriver } from "./driver";
+import type { StudioStore } from "./store";
+const name = z.string().min(1).max(250),
+  text = z.string().trim().min(1).max(4000);
+export const startSchema = z
+  .object({
+    request: z.uuid(),
+    confirm: z.literal(true),
+    base: z.uuid(),
+    goal: text,
+    mode: z.enum(["orchestrator", "swarm"]),
+    limit: z.int().min(0).max(5).default(2),
+    refs: z.array(name).max(6).default([]),
+    objects: z.array(name).max(64).default([]),
+    region: z
+      .object({
+        base: z.uuid(),
+        camera: name,
+        box: z
+          .tuple([z.number(), z.number(), z.number(), z.number()])
+          .refine(([x, y, w, h]) => x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1.000001 && y + h <= 1.000001),
+      })
+      .optional(),
+  })
+  .strict();
+export const controlSchema = z
+  .object({
+    epoch: z.int(),
+    action: z.enum(["approve", "reject", "pause", "cancel", "resume", "append"]),
+    text: text.optional(),
+  })
+  .strict();
+export type Task = StudioTask &
+  Pick<z.infer<typeof startSchema>, "objects" | "region" | "refs"> & {
+    allowed?: string[];
+    instruction?: string;
+    parent: string;
+    attempt: number;
+  };
+const plan = z.object({ plan: text, allowed: z.array(name).min(1).max(32) }).strict();
+const proposal = z.object({ edits: patch }).strict();
+const verdict = z.object({ decision: z.enum(["accept", "revise", "ask"]), review: text }).strict();
+export const ongoing = (task: StudioTask) =>
+  ["running", "approval", "interrupted", "paused", "quota"].includes(task.status);
+const host = (kind: string, text: string): Note => ({ kind, text, author: "host", recipients: ["user"] });
+export const explain = (e: unknown) => {
+  const message = e instanceof Error ? e.message : "";
+  if (/quota|429|budget|rate.limit/i.test(message)) return "studio_runtime_quota";
+  return e instanceof z.ZodError
+    ? "studio_invalid_proposal"
+    : /^(studio_|native_|attachment_)[a-z_0-9]+$/.test(message)
+      ? message
+      : "studio_operation_failed";
+};
+export class Tasks extends Journal {
+  private controllers = new Map<string, AbortController>();
+  constructor(
+    store: StudioStore,
+    readonly driver: StudioDriver,
+  ) {
+    super(store);
+    const db = store.db;
+    // Never restart a provider call on boot. A completed local write can be reconciled separately.
+    for (const row of db
+      .query<{ body: string }, []>("SELECT body FROM studio_tasks WHERE json_extract(body,'$.status')='running'")
+      .all()) {
+      const task: Task = JSON.parse(row.body);
+      task.status = "interrupted";
+      task.epoch++;
+      db.query("UPDATE studio_tasks SET body=? WHERE id=?").run(JSON.stringify(task), task.id);
+      if (task.phase === "render") db.query("DELETE FROM workspace_leases WHERE task_id=?").run(this.writeKey(task));
+    }
+  }
+  writeKey(t: Task) {
+    return t.id + ":" + t.attempt;
+  }
+  async start(session: string, request: z.infer<typeof startSchema>) {
+    const s = this.store.session(session);
+    const db = this.store.db;
+    const fingerprint = digest(JSON.stringify(request));
+    const prior = () => {
+      const old = db
+        .query<
+          { fingerprint: string; body: string },
+          [string, string]
+        >("SELECT fingerprint,body FROM studio_tasks WHERE session_id=? AND request_id=?")
+        .get(session, request.request);
+      if (old && old.fingerprint !== fingerprint) throw Error("studio_request_conflict");
+      return old ? (JSON.parse(old.body) as Task) : null;
+    };
+    const previous = prior();
+    if (previous) return previous;
+    const { base, mode, goal, refs, objects, region, limit } = request;
+    const v = this.store.version(session, base);
+    assertCurrent(this.store, session, base, v);
+    if (
+      (region && (region.base !== base || region.camera !== v.report.camera)) ||
+      objects.some((n) => !v.report.objects.some((o) => o.name === n))
+    )
+      throw Error("studio_stale_selection");
+    for (const id of [v.image, ...refs]) this.store.image(s, id);
+    if (!targets(v.report).length) throw Error("studio_no_writable_pairs");
+    if (mode !== "orchestrator") throw Error("studio_swarm_unavailable");
+    const roles = await this.driver.freeze(s, ["orchestrator", "executor"]);
+    const task: Task = {
+      id: crypto.randomUUID(),
+      session,
+      mode,
+      roles,
+      base,
+      parent: base,
+      refs,
+      objects,
+      region,
+      limit,
+      goal,
+      status: "running",
+      phase: "plan",
+      epoch: 1,
+      revisions: 0,
+      attempt: 0,
+    };
+    const result = db
+      .transaction(() => {
+        const duplicate = prior();
+        if (duplicate) return duplicate;
+        if (this.history(session).some(ongoing)) throw Error("studio_busy");
+        if (this.store.session(session).baseline !== base) throw Error("studio_stale_baseline");
+        db.query("INSERT INTO studio_tasks VALUES(?,?,?,?,?)").run(
+          task.id,
+          session,
+          request.request,
+          fingerprint,
+          JSON.stringify(task),
+        );
+        this.save(task, {
+          kind: "goal",
+          author: "user",
+          recipients: ["orchestrator"],
+          text: goal,
+          artifactRefs: [v.id],
+        });
+        return task;
+      })
+      .immediate();
+    if (result === task) this.launch(task);
+    return result;
+  }
+  control(session: string, id: string, { action, epoch, text }: z.infer<typeof controlSchema>) {
+    const task = this.get<Task>(session, id);
+    if (task.epoch !== epoch || !ongoing(task)) throw Error("studio_task_changed");
+    if (action === "approve" || action === "reject") {
+      if (task.status !== "approval") throw Error("studio_not_pending");
+      task.status = action === "approve" ? "running" : "cancelled";
+      if (action === "approve") task.phase = "render";
+    } else if (action === "cancel") task.status = "cancelled";
+    else if (action === "pause" && task.status === "running") task.status = "paused";
+    else if (action === "resume" && ["interrupted", "paused", "quota"].includes(task.status)) task.status = "running";
+    else if (action === "append" && text && task.phase !== "render") {
+      task.goal = (task.goal + "\n" + text).slice(-12000);
+      task.phase = "plan";
+      task.status = "running";
+      task.attempt++;
+      delete task.edits;
+      delete task.plan;
+      delete task.instruction;
+    } else throw Error("studio_transition_invalid");
+    this.controllers.get(task.id)?.abort();
+    this.store.db
+      .transaction(() => {
+        this.save(task, { author: "user", recipients: ["host"], kind: action, text: text ?? action });
+        this.bump(task);
+      })
+      .immediate();
+    if (task.status === "running") this.launch(task);
+    return task;
+  }
+  bump(task: Task) {
+    const changed = this.store.db
+      .query("UPDATE studio_tasks SET body=? WHERE id=? AND json_extract(body,'$.epoch')=?")
+      .run(JSON.stringify({ ...task, epoch: task.epoch + 1 }), task.id, task.epoch);
+    if (!changed.changes) throw Error("studio_task_changed");
+    task.epoch++;
+  }
+  launch(t: Task) {
+    const controller = new AbortController();
+    this.controllers.set(t.id, controller);
+    void this.drive(t, controller.signal)
+      .catch((e) => {
+        if (controller.signal.aborted) return;
+        t.error = explain(e);
+        t.status = t.error === "studio_runtime_quota" ? "quota" : "failed";
+        this.save(t, host(t.status, t.error));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (this.controllers.get(t.id) === controller) this.controllers.delete(t.id);
+      });
+  }
+  async invoke(t: Task, role: StudioRole, assignment: Record<string, unknown>, images: string[], signal: AbortSignal) {
+    signal.throwIfAborted();
+    this.save(t, { ...host("call", assignment.stage as string), recipients: [role] });
+    const result = await this.driver.call({ task: t, role, assignment, images, signal });
+    signal.throwIfAborted();
+    this.save(t, {
+      author: role,
+      kind: "returned",
+      recipients: ["host"],
+      usage: result.usage,
+      text: assignment.stage as string,
+    });
+    return result.output;
+  }
+  context(t: Task, v: SceneVersion) {
+    const pairs = targets(v.report).filter(
+      (p) => !t.objects.length || t.objects.includes(p.light) || t.objects.includes(p.shade),
+    );
+    if (!pairs.length) throw Error("studio_no_writable_pairs");
+    return {
+      goal: t.goal,
+      revision: v.id,
+      camera: v.report.camera,
+      region: t.region,
+      pairs,
+      selected: t.objects,
+      limits: "Only multiply listed paired lights and shades by 0.1 to 4. No unrelated objects.",
+    };
+  }
+  async drive(t: Task, signal: AbortSignal) {
+    delete t.error;
+    const lead: StudioRole = "orchestrator";
+    while (t.status === "running") {
+      signal.throwIfAborted();
+      const v = this.store.version(t.session, t.parent);
+      assertCurrent(this.store, t.session, t.base, v);
+      const ctx = this.context(t, v);
+      const valid = ctx.pairs.map((p) => p.light);
+      if (t.phase === "plan") {
+        const r = plan.parse(
+          await this.invoke(
+            t,
+            lead,
+            { ...ctx, stage: "plan", schema: { plan: "art direction and task", allowed: ["exact light id"] } },
+            [v.image, ...t.refs],
+            signal,
+          ),
+        );
+        if (!r.allowed.every((n) => valid.includes(n))) throw Error("studio_invalid_target");
+        t.plan = r.plan;
+        t.allowed = r.allowed;
+        t.phase = "proposal";
+        this.save(t, { author: lead, kind: "plan", recipients: ["executor", "user"], text: r.plan });
+      } else if (t.phase === "proposal") {
+        const assignment = {
+          ...ctx,
+          stage: "proposal",
+          plan: t.plan,
+          instruction: t.instruction,
+          pairs: ctx.pairs.filter((p) => t.allowed?.includes(p.light)),
+          schema: { edits: [{ light: "exact light id", factor: "number" }] },
+        };
+        const r = proposal.parse(
+          await this.invoke(t, "executor", assignment, t.roles.executor!.vision ? [v.image] : [], signal),
+        );
+        if (r.edits.some((e) => !valid.includes(e.light) || !t.allowed?.includes(e.light)))
+          throw Error("studio_invalid_target");
+        t.edits = r.edits;
+        t.status = "approval";
+        this.save(t, { author: "executor", kind: "approval", recipients: ["user"], text: JSON.stringify(t.edits) });
+      } else if (t.phase === "render") {
+        if (!t.edits) throw Error("studio_proposal_missing");
+        const result = await candidate(this.store, t.session, t.base, v.id, this.writeKey(t), t.edits, signal);
+        signal.throwIfAborted();
+        t.candidate = result.id;
+        t.phase = "review";
+        this.save(t, { ...host("verified", result.checks!.join(", ")), artifactRefs: [result.id] });
+      } else if (t.phase === "review" && t.candidate) {
+        const output = this.store.version(t.session, t.candidate);
+        const r = verdict.parse(
+          await this.invoke(
+            t,
+            lead,
+            {
+              ...ctx,
+              stage: "review",
+              plan: t.plan,
+              edits: t.edits,
+              checks: output.checks,
+              images: ["before", "after", "references"],
+              schema: { decision: "accept | revise | ask", review: "specific finding and next step" },
+            },
+            [v.image, output.image, ...t.refs],
+            signal,
+          ),
+        );
+        t.review = r.review;
+        if (r.decision === "revise" && t.revisions < t.limit) {
+          t.revisions++;
+          t.attempt++;
+          t.parent = output.id;
+          t.phase = "proposal";
+          t.instruction = r.review;
+          delete t.edits;
+        } else t.status = r.decision === "accept" ? "ready" : "needs_review";
+        this.save(t, {
+          author: lead,
+          kind: r.decision,
+          recipients: ["user"],
+          text: r.review,
+          artifactRefs: [v.id, output.id],
+        });
+      } else throw Error("studio_phase_invalid");
+    }
+  }
+}

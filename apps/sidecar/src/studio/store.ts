@@ -139,6 +139,17 @@ export class StudioStore {
         const s = this.session(session);
         if (s.baseline !== base) throw Error("studio_stale_baseline");
         const v = this.version(session, id);
+        if (
+          this.db
+            .query(
+              "SELECT 1 FROM studio_tasks WHERE session_id=? AND json_extract(body,'$.status') IN ('running','paused','approval','quota','interrupted')",
+            )
+            .get(session)
+        )
+          throw Error("studio_busy");
+        if (v.parent && !v.checks?.length) throw Error("studio_unverified_candidate");
+        if (digest(trustedBlend(this.project(s.workspaceId).ws.canonicalPath, v.source)) !== v.sourceHash)
+          throw Error("studio_source_changed");
         this.read(v);
         this.image(s, v.image);
         this.db.query("UPDATE studio_sessions SET baseline=? WHERE id=?").run(id, session);

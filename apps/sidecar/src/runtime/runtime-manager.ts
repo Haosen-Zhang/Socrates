@@ -91,10 +91,15 @@ export class RuntimeManager {
     this.factories.set(kind, factory);
   }
 
-  async open(input: RuntimeOpenInput): Promise<RuntimeSessionHandle> {
+  // Studio persists its own role calls. Never synthesize a room turn or journal identity.
+  createRuntime(input: RuntimeOpenInput): AgentRuntime {
     const factory = this.factories.get(input.runtimeKind);
     if (!factory) throw new Error(`unknown_runtime:${input.runtimeKind}`);
-    const runtime = factory(input);
+    return factory(input);
+  }
+
+  async open(input: RuntimeOpenInput): Promise<RuntimeSessionHandle> {
+    const runtime = this.createRuntime(input);
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     this.db.query(`
