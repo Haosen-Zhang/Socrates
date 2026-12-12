@@ -110,6 +110,15 @@ export class AttachmentResolver {
     return { record: toRecord(row), bytes };
   }
 
+  image(workspaceId: string, id: string, expected?: string) {
+    if (!this.belongsToWorkspace(id, workspaceId) ||
+      !this.db.query("SELECT 1 FROM workspaces WHERE id=? AND archived=0").get(workspaceId)) throw new Error("attachment_not_found");
+    const {record, bytes} = this.read(id);
+    if ((expected && record.mediaType !== expected) || !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(record.mediaType)
+      || detectMediaType(bytes, record.filename) !== record.mediaType || bytes.length > MAX_IMAGE_BYTES) throw new Error("attachment_invalid_image");
+    return { type: "image" as const, image: new Uint8Array(bytes), mediaType: record.mediaType };
+  }
+
   belongsToWorkspace(id: string, workspaceId: string): boolean {
     return Boolean(this.db.query("SELECT 1 FROM attachment_sources WHERE attachment_id = ? AND workspace_id = ? LIMIT 1").get(id, workspaceId));
   }

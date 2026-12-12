@@ -1,3 +1,4 @@
+import { Studio } from "./studio/Studio";
 import {taskResumeAction} from "./workPackageRecovery";
 import SessionMessageAuthor from "./SessionMessageAuthor";
 import RoomTimeline from "./RoomTimeline";
@@ -1225,6 +1226,7 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
   const { rooms, agents, sessions, workspaces, activeWorkspace, currentRoomId, currentSessionId, config, updateConfig, messages, streaming, activeTaskId, rewindTo, chatError, tasks, usageSummaries, clearChatError, handshake, roomNavigation, commandExecutionKind } =
     useStorePick("rooms", "agents", "sessions", "workspaces", "activeWorkspace", "currentRoomId", "currentSessionId", "config", "updateConfig", "messages", "streaming", "activeTaskId", "rewindTo", "chatError", "tasks", "usageSummaries", "clearChatError", "handshake", "roomNavigation", "commandExecutionKind");
   const mode=roomNavigation.mode;
+  const [studio,showStudio]=useState(false);
   const bubbleBusy = !!streaming || !!activeTaskId;
   const t = useT();
   const [creating, setCreating] = useState<false | { presetWorkspaceId: string | null }>(false);
@@ -1365,7 +1367,8 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
         : currentRoom ? <RoomMembersDialog roomId={currentRoom.id} memberIds={currentRoom.agentIds} onClose={() => setShowMembers(false)} /> : null)}
 
       <div className={mode === "cowork" ? "work-main" : "contents"}>
-      {mode === "cowork" && <WorkContextBar context={workContext} project={project?.label} onChange={changeWorkContext}/>}
+      {mode === "cowork" && <WorkContextBar onStudio={()=>showStudio(true)} context={workContext} project={project?.label} onChange={changeWorkContext}/>}
+      {mode==="cowork" && studio && handshake && <Studio hs={handshake} project={projectId} close={()=>showStudio(false)}/>}
       {mode === "cowork" && workContext !== "rooms" && <WindowRoomToolbar title={project?.label ?? t("work_project")} sidebarHidden={chrome.sidebarHidden} toolbarMode={chrome.toolbarMode} collapseLabel={t("sidebar_collapse")} expandLabel={t("sidebar_expand")} onToggleSidebar={chrome.onToggleSidebar}/>}
       {mode === "cowork" && workContext === "rooms" && currentSession?.workspaceId && <RoomWorkItemBanner key={currentSession.id} roomId={currentSession.id} workspaceId={currentSession.workspaceId} onOpen={()=>changeWorkContext("tasks")}/>}
       <section className="pixel-room-content flex min-h-0 min-w-0 flex-1 flex-col" style={mode === "cowork" && workContext !== "rooms" ? {display:"none"} : undefined} inert={mode === "cowork" && workContext !== "rooms" ? true : undefined}>

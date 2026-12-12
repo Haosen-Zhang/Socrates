@@ -101,6 +101,11 @@ export class McpManager {
                 generation,
               });
               const result = await active.connection.callTool(tool.name, input, context.signal);
+              if (context.captureImage && result && typeof result === "object" && "content" in result && Array.isArray(result.content)) {
+                const capture = context.captureImage;
+                result.content = result.content.map(part => part.type === "image"
+                  ? { type: "image", attachmentId: capture(part.data, part.mimeType), mimeType: part.mimeType } : part);
+              }
               return { source: `mcp:${server.name}`, trust: "untrusted", result: redactObject(result, Object.values(this.store.resolveSecrets(server.id))) };
             },
           });

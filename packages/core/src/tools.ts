@@ -51,6 +51,8 @@ export interface ToolDefinition<I = unknown, O = unknown> {
 }
 
 export interface ToolContext {
+  /** Populated only by a host that can preserve MCP images as local attachments. */
+  captureImage?: (data: string, mimeType: string) => string;
   /** Host-only immutable evaluation definitions; never accepted from tool input. */
   protectedPaths?: readonly string[];
   callId: string;

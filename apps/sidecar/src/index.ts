@@ -185,6 +185,14 @@ runtimes.register("native_ai_sdk", (input) => {
     taskId: input.agentSessionId,
     agentId: input.agentId,
     workspaceId: workspace?.id ?? "",
+    readImage: workspace && profile.modelCapabilities.imageInput === true
+      ? (id,mime) => attachments.image(workspace.id,id,mime) : undefined,
+    captureImage: workspace ? (data,mime) => {
+      if (typeof data !== "string" || data.length > 14_000_000 || !/^image\/(png|jpeg|webp|gif)$/.test(mime)) throw Error("attachment_invalid_image");
+      const record = attachments.importClipboardBytes(workspace.id,"mcp-image",Buffer.from(data,"base64"));
+      if (record.mediaType !== mime) throw Error("attachment_invalid_image");
+      return record.id;
+    } : undefined,
     workspaceIdentity: workspace?.identityHash ?? `chat:${session.id}`,
     system: [profile.role, profile.systemPrompt,adaptiveEvidenceContext(input.runtimeOptions?.adaptiveHandoff)].filter(Boolean).join("\n\n"),
     registry,
