@@ -1,8 +1,9 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { decimalToAtomic, type GatewayInvocationContext, type GatewayRequest } from "@socrates/core";
 import { openDb } from "../db";
 import { SessionStore } from "../store/session-store";
+import { useBundledPriceClock } from "./fixtures/bundled-price-clock";
 import { ModelInvocationBroker } from "./model-invocation-broker";
 import { createAiSdkNativeStream } from "../runtime/native-agent-runtime";
 import { TaskQuoteService } from "./task-quotes";
@@ -23,6 +24,7 @@ function setup(mode: "soft_limit" | "strict_admission" | "tracking_only" = "soft
 async function drain<T>(iterable: AsyncIterable<T>) { const result: T[] = []; for await (const event of iterable) result.push(event); return result; }
 
 test("automatic presets settle as estimates, consume the soft budget, freeze per-call prices and become known only after an explicit invoice", async () => {
+  useBundledPriceClock();
   const { broker, request, db } = setup();
   db.exec("DELETE FROM cost_price_snapshots");
   const gateway = broker.wrapGateway(async function* () { yield { type: "done", usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 0, cacheWriteTokens: 0 } }; });
@@ -41,11 +43,26 @@ test("automatic presets settle as estimates, consume the soft budget, freeze per
 });
 
 test("an unverified generic preset never establishes a strict monetary bound", async () => {
+  useBundledPriceClock();
   const { broker, request, db } = setup("strict_admission");
   db.exec("DELETE FROM cost_price_snapshots"); let calls = 0;
   await expect(drain(broker.wrapGateway(async function* () { calls++; yield { type: "done", usage: { inputTokens: 1, outputTokens: 1 } }; })(request))).rejects.toThrow("cost_budget_strict_bound_unavailable");
   expect(calls).toBe(0);
   db.close();
+});
+
+test("a soft budget blocks an automatic preset at its expiry before dispatch", async () => {
+  useBundledPriceClock();
+  const { broker, request, db } = setup();
+  db.exec("DELETE FROM cost_price_snapshots");
+  const preset = broker.prices.resolveAutomatic({
+    providerConnectionId: "p", modelId: request.modelId, protocol: "openai_chat_completions", baseUrl: request.baseUrl,
+  });
+  setSystemTime(Date.parse(preset.validUntil!));
+  let calls = 0;
+  const gateway = broker.wrapGateway(async function* () { calls++; yield { type: "done" }; });
+  await expect(drain(gateway(request))).rejects.toThrow("cost_budget_price_expired");
+  expect(calls).toBe(0);
 });
 
 test("an unbudgeted request gets reasoning headroom while explicit task and request caps remain binding", async () => {

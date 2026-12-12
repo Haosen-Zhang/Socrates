@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { setupCostFlowFixture } from "./cost-flow-fixture";
+import { useBundledPriceClock } from "./fixtures/bundled-price-clock";
 
 test("automatic price HTTP views, historical reference exports and one model override form a usable pricing flow", async () => {
+  useBundledPriceClock();
   const f = await setupCostFlowFixture({ automaticPricingView: true });
   try {
     const initial = await (await f.app.request(`/cost/rooms/${f.roomIds.work}`, { headers: f.headers })).json();
