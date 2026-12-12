@@ -120,7 +120,11 @@ bun run dev
 
 The first desktop launch compiles the Rust application and can take a few minutes. Bun and Cargo must be available on the launch process's `PATH`.
 
-**Providers:** Socrates currently supports OpenAI-compatible and Anthropic API protocols. Add your own endpoint and key; model availability, tool calling and other capabilities depend on the selected provider/model. Socrates Native Runtime makes those requests directly—Codex and Claude Code CLIs are not required.
+**Send a message in Work** · Open Workbench, click **Choose model** and then **Check local connections**. Pick a Codex or Antigravity model, type a message, press Enter and review the confirmation. Shift + Enter inserts a line break. Socrates creates a local workspace if you have no project. Direct uses one model. You can also choose Orchestrator or Swarm. Import a scene only for Blender operations. Your provider or subscription may charge for model calls.
+
+**Rooms and Native models**
+
+Socrates currently supports OpenAI-compatible and Anthropic API protocols. Add your own endpoint and key; model availability, tool calling and other capabilities depend on the selected provider/model. Socrates Native Runtime makes those requests directly—Codex and Claude Code CLIs are not required.
 
 1. **Connect your models.** Open **Settings → Providers** and add a provider and your API key.
 2. **Create your cast.** Open **Pixel agents**, choose a model, and set a name, avatar, role, and prompt.

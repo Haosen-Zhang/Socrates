@@ -83,7 +83,7 @@ async function connect(rpc: Rpc, kind: ExternalKind, binding?: FrozenRole, threa
         if (!m.hidden)
           connection.models.push({
             id: m.model ?? m.id,
-            label: m.displayName ?? m.id,
+            label: m.displayName || m.id || m.model,
             vision: m.inputModalities?.includes("image") === true,
             efforts: m.supportedReasoningEfforts?.map((e: Packet) => e.reasoningEffort) ?? [],
           });
@@ -146,7 +146,7 @@ async function connect(rpc: Rpc, kind: ExternalKind, binding?: FrozenRole, threa
   return { connection, id };
 }
 function validate(binding: FrozenRole, connection: StudioConnection) {
-  const actual = freezeStudioRole(binding.role, binding, connection);
+  const actual = freezeStudioRole(binding.role, binding, connection, binding.purpose);
   if (actual.funding !== binding.funding || actual.vision !== binding.vision) throw Error("studio_binding_changed");
 }
 export async function probe(kind: ExternalKind, launch?: Launch): Promise<StudioConnection> {

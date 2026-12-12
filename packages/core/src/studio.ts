@@ -10,6 +10,11 @@ export const studioRoles = [
 ] as const;
 export type StudioRole = (typeof studioRoles)[number];
 export type StudioMode = "orchestrator" | "swarm";
+export type StudioTurnMode = StudioMode | "direct";
+export function studioParticipants(mode: StudioTurnMode, pool: readonly StudioWorker[]): StudioRole[] {
+  if (mode === "swarm") return ["coordinator", ...pool, "verifier"];
+  return mode === "direct" ? ["orchestrator"] : ["orchestrator", "executor"];
+}
 export type StudioRuntime = "codex" | "antigravity" | "native_ai_sdk";
 export type ExternalKind = Exclude<StudioRuntime, "native_ai_sdk">;
 export type Funding = "subscription" | "api" | "unknown";
@@ -42,18 +47,26 @@ export type FrozenRole = StudioBinding & {
   funding: Funding;
   version?: string;
   promptVersion: number;
+  purpose?: "conversation";
 };
 
-export function freezeStudioRole(role: StudioRole, binding: StudioBinding, connection: StudioConnection): FrozenRole {
+export function freezeStudioRole(
+  role: StudioRole,
+  binding: StudioBinding,
+  connection: StudioConnection,
+  purpose?: "conversation",
+): FrozenRole {
   if (connection.runtime !== binding.runtime || connection.status !== "ready")
     throw Error("studio_runtime_" + connection.status);
   if (binding.subscriptionOnly && connection.funding !== "subscription") throw Error("studio_subscription_unconfirmed");
   const model = connection.models.find((m) => m.id === binding.model && m.agentId === binding.agentId);
   if (!model) throw Error("studio_model_unavailable");
   if (binding.effort && !model.efforts.includes(binding.effort)) throw Error("studio_effort_unavailable");
-  if ((role === "coordinator" || role === "orchestrator") && !model.vision) throw Error("studio_vision_required");
+  if (!purpose && (role === "coordinator" || role === "orchestrator") && !model.vision)
+    throw Error("studio_vision_required");
   return Object.freeze({
     ...binding,
+    purpose,
     role,
     funding: connection.funding,
     vision: model.vision,
@@ -140,7 +153,7 @@ export interface BoardEvent {
   author: Speaker;
   recipients: Speaker[];
   kind: string;
-  baseRevision: string;
+  baseRevision: string | null;
   artifactRefs: string[];
   replyTo?: string;
   eventKey: string;
@@ -158,9 +171,12 @@ export interface StudioTask {
   retired?: StudioRole[];
   id: string;
   session: string;
-  mode: StudioMode;
+  mode: StudioTurnMode;
   goal: string;
-  base: string;
+  /** Null only for conversational turns. Scene changes always require a verified revision. */
+  base: string | null;
+  refs?: string[];
+  documents?: { name: string; text: string }[];
   status: StudioJobStatus;
   phase: string;
   roles: Partial<Record<StudioRole, FrozenRole>>;

@@ -1,5 +1,6 @@
+import { checkParticipants, converse, type messageSchema } from "./conversation";
 import { Team, retire } from "./swarm";
-import { studioWorkers } from "@socrates/core";
+import { studioParticipants, studioWorkers } from "@socrates/core";
 import { z } from "zod";
 import type { StudioTask, StudioRole, SceneVersion } from "@socrates/core";
 import { Journal, type Note } from "./journal";
@@ -49,7 +50,7 @@ export type Task = StudioTask &
   Pick<z.infer<typeof startSchema>, "objects" | "region" | "refs"> & {
     allowed?: string[];
     instruction?: string;
-    parent: string;
+    parent: string | null;
     attempt: number;
   };
 const plan = z.object({ plan: text, allowed: z.array(name).min(1).max(32) }).strict();
@@ -70,6 +71,15 @@ export const explain = (e: unknown) => {
 export class Tasks extends Journal {
   readonly team = new Team(this);
   private controllers = new Map<string, AbortController>();
+  private previews = new Map<string, { epoch: number; text: string }>();
+  preview(t: Task, text: string) {
+    if (this.controllers.get(t.id)?.signal.aborted) return;
+    this.previews.set(t.id, { epoch: t.epoch, text });
+  }
+  partial(task: StudioTask) {
+    const value = this.previews.get(task.id);
+    return task.status === "running" && value?.epoch === task.epoch ? value.text : "";
+  }
   constructor(
     store: StudioStore,
     readonly driver: StudioDriver,
@@ -90,7 +100,13 @@ export class Tasks extends Journal {
   writeKey(t: Task) {
     return t.id + ":" + t.attempt;
   }
-  async start(session: string, request: z.infer<typeof startSchema>) {
+  start(session: string, request: z.infer<typeof startSchema>) {
+    return this.admit(session, request);
+  }
+  message(session: string, request: z.infer<typeof messageSchema>) {
+    return this.admit(session, request);
+  }
+  private async admit(session: string, request: z.infer<typeof startSchema> | z.infer<typeof messageSchema>) {
     const s = this.store.session(session);
     const db = this.store.db;
     const fingerprint = digest(JSON.stringify(request));
@@ -106,21 +122,33 @@ export class Tasks extends Journal {
     };
     const previous = prior();
     if (previous) return previous;
-    const { base, mode, goal, refs, objects, region, limit } = request;
-    const v = this.store.version(session, base);
-    assertCurrent(this.store, session, base, v);
-    if (
-      (region && (region.base !== base || region.camera !== v.report.camera)) ||
-      objects.some((n) => !v.report.objects.some((o) => o.name === n))
-    )
-      throw Error("studio_stale_selection");
-    for (const id of [v.image, ...refs]) this.store.image(s, id);
-    if (!targets(v.report).length) throw Error("studio_no_writable_pairs");
-
+    if (this.history(session).some(ongoing)) throw Error("studio_busy");
+    const { mode, goal, refs } = request;
+    const scene = "base" in request ? request : undefined;
+    const base = scene?.base ?? null;
+    if (scene) {
+      const v = this.store.version(session, scene.base);
+      assertCurrent(this.store, session, scene.base, v);
+      const { objects, region } = scene;
+      if (
+        (region && (region.base !== scene.base || region.camera !== v.report.camera)) ||
+        objects.some((n) => !v.report.objects.some((o) => o.name === n))
+      )
+        throw Error("studio_stale_selection");
+      this.store.image(s, v.image);
+      if (!targets(v.report).length) throw Error("studio_no_writable_pairs");
+    }
+    for (const id of refs) this.store.image(s, id);
     const roles = await this.driver.freeze(
       s,
-      mode === "swarm" ? ["coordinator", ...request.pool, "verifier"] : ["orchestrator", "executor"],
+      studioParticipants(mode, request.pool),
+      scene ? undefined : "conversation",
     );
+    if ("expected" in request) {
+      checkParticipants(request.expected, roles);
+      if (refs.length && !roles[mode === "swarm" ? "coordinator" : "orchestrator"]?.vision)
+        throw Error("studio_vision_required");
+    }
     const task: Task = {
       id: crypto.randomUUID(),
       session,
@@ -133,12 +161,13 @@ export class Tasks extends Journal {
       base,
       parent: base,
       refs,
-      objects,
-      region,
-      limit,
+      documents: "documents" in request ? request.documents : undefined,
+      objects: scene?.objects ?? [],
+      region: scene?.region,
+      limit: scene?.limit ?? 0,
       goal,
       status: "running",
-      phase: "plan",
+      phase: scene ? "plan" : mode === "direct" ? "answer" : "brief",
       epoch: 1,
       revisions: 0,
       attempt: 0,
@@ -148,7 +177,8 @@ export class Tasks extends Journal {
         const duplicate = prior();
         if (duplicate) return duplicate;
         if (this.history(session).some(ongoing)) throw Error("studio_busy");
-        if (this.store.session(session).baseline !== base) throw Error("studio_stale_baseline");
+        const current = this.store.session(session);
+        if (scene && current.baseline !== base) throw Error("studio_stale_baseline");
         db.query("INSERT INTO studio_tasks VALUES(?,?,?,?,?)").run(
           task.id,
           session,
@@ -161,7 +191,7 @@ export class Tasks extends Journal {
           author: "user",
           recipients: [mode === "swarm" ? "coordinator" : "orchestrator"],
           text: goal,
-          artifactRefs: [v.id],
+          artifactRefs: scene ? [scene.base] : refs,
         });
         return task;
       })
@@ -172,6 +202,8 @@ export class Tasks extends Journal {
   control(session: string, id: string, { action, epoch, text }: z.infer<typeof controlSchema>) {
     const task = this.get<Task>(session, id);
     if (task.epoch !== epoch || !ongoing(task)) throw Error("studio_task_changed");
+    if (task.base === null && ["approve", "reject", "append"].includes(action))
+      throw Error("studio_transition_invalid");
     if (action === "approve" || action === "reject") {
       if (task.status !== "approval") throw Error("studio_not_pending");
       task.status = action === "approve" ? "running" : "cancelled";
@@ -188,6 +220,7 @@ export class Tasks extends Journal {
       delete task.plan;
       delete task.instruction;
     } else throw Error("studio_transition_invalid");
+    this.previews.delete(task.id);
     this.controllers.get(task.id)?.abort();
     this.team.cancel(task.id);
     this.store.db
@@ -223,14 +256,24 @@ export class Tasks extends Journal {
       })
       .catch(() => {})
       .finally(() => {
-        if (this.controllers.get(t.id) === controller) this.controllers.delete(t.id);
+        if (this.controllers.get(t.id) === controller) {
+          this.controllers.delete(t.id);
+          this.previews.delete(t.id);
+        }
       });
   }
   charge(t: Task) {
     if ((t.calls ?? 0) >= (t.budget ?? 32)) throw Error("studio_call_limit");
     t.calls = (t.calls ?? 0) + 1;
   }
-  async invoke(t: Task, role: StudioRole, assignment: Record<string, unknown>, images: string[], signal: AbortSignal) {
+  async invoke(
+    t: Task,
+    role: StudioRole,
+    assignment: Record<string, unknown>,
+    images: string[],
+    signal: AbortSignal,
+    onText?: (value: string) => void,
+  ) {
     signal.throwIfAborted();
     this.charge(t);
     this.save(t, { ...host("call", assignment.stage as string), recipients: [role] });
@@ -238,7 +281,18 @@ export class Tasks extends Journal {
       if (!signal.aborted) this.save(t, { ...host("stalled", role), recipients: ["user", "host"] });
     }, 60000);
     const result = await this.driver
-      .call({ task: t, role, assignment, images, signal: AbortSignal.any([signal, AbortSignal.timeout(240000)]) })
+      .call({
+        task: t,
+        role,
+        assignment,
+        images,
+        onText: onText
+          ? (text) => {
+              if (!signal.aborted) onText(text);
+            }
+          : undefined,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(240000)]),
+      })
       .finally(() => clearTimeout(timer));
     signal.throwIfAborted();
     this.save(t, {
@@ -267,6 +321,8 @@ export class Tasks extends Journal {
   }
   async drive(t: Task, signal: AbortSignal) {
     delete t.error;
+    if (t.base === null) return converse(this, t, signal);
+    if (!t.parent) throw Error("studio_revision_unknown");
     const lead: StudioRole = t.mode === "swarm" ? "coordinator" : "orchestrator";
     while (t.status === "running") {
       signal.throwIfAborted();

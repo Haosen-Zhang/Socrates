@@ -48,6 +48,31 @@ for await (const line of inputs) {
     const spec = JSON.parse(parts[0].text.split("\n").at(-1));
     const lights = (spec.pairs ?? []).slice(0, 2).map((p) => p.light);
     const factor = (spec.goal ?? "").includes("dim") ? 0.48 : 1.85;
+    // Conversation tests use these independent JSON-RPC processes without contacting providers.
+    if (spec.stage === "answer") {
+      text = [
+        "Controlled reply · " + kind,
+        spec.goal,
+        ...spec.history.map((turn) => turn.user),
+        spec.result,
+        ...(spec.contributions ?? []).map((line) => line.evidence),
+        ...(spec.documents ?? []).map((doc) => doc.name),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    }
+    if (spec.stage === "brief") text = "Plan for " + spec.goal;
+    if (spec.stage === "execute") text = "Executor reviewed " + spec.plan;
+    if (spec.stage === "delegate")
+      text = JSON.stringify({
+        plan: "Independent checks",
+        lines: spec.pool.map((role) => ({ role, assignment: "Review " + role })),
+      });
+    if (spec.stage === "contribute") {
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      text = spec.role + " report";
+    }
+    if (spec.stage === "check") text = JSON.stringify({ accept: true, feedback: "Contribution received" });
     if (spec.stage === "plan" && parts.length >= 2)
       text = JSON.stringify({ plan: "Adjust the closest two pairs, retaining framing.", allowed: lights });
     if (spec.stage === "direct") text = JSON.stringify({ reply: "Private response" });

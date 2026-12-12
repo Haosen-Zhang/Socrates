@@ -120,7 +120,11 @@ bun run dev
 
 首次启动桌面端需要编译 Rust，可能耗时几分钟。启动进程的 `PATH` 中需要能找到 Bun 和 Cargo。
 
-**模型供应商：** 当前支持 OpenAI 兼容与 Anthropic API 协议。使用自己的端点和 API Key；模型可用性、工具调用及其他能力取决于所选供应商和模型。Socrates Native Runtime 直接发起请求，不需要 Codex 或 Claude Code CLI。
+**直接在 Work 发消息**　进入工作台，点输入框下方的「选择模型」和右侧「检测本机连接」。从 Codex 或 Antigravity 的实际列表中选择一个主模型，输入消息，按 Enter 查看并确认本次调用。Shift + Enter 换行。没有项目时会在本地建立独立工作区。普通对话只用主模型，也可以主动选择 Orchestrator 或 Swarm。只有编辑 Blender 场景才需要「导入场景」。客户端订阅或 API 可能产生费用。参见[工作台使用与验收](doc/game-studio-acceptance.md)。
+
+**房间与 Native 模型**
+
+当前支持 OpenAI 兼容与 Anthropic API 协议。使用自己的端点和 API Key；模型可用性、工具调用及其他能力取决于所选供应商和模型。Socrates Native Runtime 直接发起请求，不需要 Codex 或 Claude Code CLI。
 
 1. **连接模型。** 打开「设置 → 模型供应商」，添加供应商和自己的 API Key。
 2. **组建角色阵容。** 打开角色库，选择模型，设置名字、头像、角色与系统提示。

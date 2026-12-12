@@ -1,9 +1,8 @@
-import { ArrowRight, FolderOpen, Plus } from "lucide-react";
+import { FolderOpen, MessageSquarePlus, SlidersHorizontal } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useState } from "react";
 import { useStorePick } from "../selectors";
 import { useT } from "../store";
-import type { Lang, Request } from "./model";
+import type { Lang } from "./model";
 
 export type SceneLink = { id: string; title: string };
 
@@ -34,96 +33,63 @@ export function SceneMark() {
 
 export default function SceneStart({
   workspace,
-  request,
-  count,
+  title,
+  room,
+  setTitle,
+  setRoom,
   onProject,
-  onCreate,
+  start,
   onNewRoom,
-  onCancel,
   t,
+  busy,
+  fail,
 }: {
   workspace: string;
-  request: Request;
-  count: number;
+  title: string;
+  room: string;
+  setTitle: (s: string) => void;
+  setRoom: (s: string) => void;
   onProject: (project: string) => void;
-  onCreate: (scene: SceneLink) => void;
+  start: () => void;
   onNewRoom: () => void;
-  onCancel?: () => void;
   t: Lang;
+  busy: boolean;
+  fail: (reason: string) => void;
 }) {
-  const { workspaces, sessions, registerWorkspacePath } = useStorePick(
-    "workspaces",
-    "sessions",
-    "registerWorkspacePath",
-  );
-  const [title, setTitle] = useState("");
-  const [room, setRoom] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, fail] = useState("");
+  const { sessions, registerWorkspacePath } = useStorePick("sessions", "registerWorkspacePath");
   const tr = useT();
-  const project = workspaces.find((item) => item.id === workspace && !item.archived);
-  const available = sessions.filter(
-    (item) => item.kind === "cowork" && !item.archived && item.workspaceId === workspace,
-  );
-  const defaultTitle = t("场景会话 ", "Scene ") + (count + 1);
-  const create = async () => {
-    if (busy) return;
-    setBusy(true);
-    fail("");
-    try {
-      if (!project) {
-        const folder = await open({ directory: true, multiple: false, title: tr("work_open_project") });
-        if (folder) onProject((await registerWorkspacePath(folder)).id);
-      } else {
-        const next = await request<SceneLink>("sessions", {
-          workspace,
-          title: title.trim() || defaultTitle,
-          room: room || null,
-        });
-        onCreate(next);
-      }
-    } catch (cause) {
-      fail(tr(cause instanceof Error ? cause.message : String(cause)));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const available = sessions.filter((s) => s.kind === "cowork" && !s.archived && s.workspaceId === workspace);
+  async function choose() {
+    const folder = await open({ directory: true, multiple: false, title: tr("work_open_project") });
+    if (folder) onProject((await registerWorkspacePath(folder)).id);
+  }
   return (
-    <form
-      className="st-start"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void create();
-      }}
-    >
-      <SceneMark />
-      <h2>{project ? t("新建场景会话", "New scene session") : t("打开你的第一个项目", "Open your first project")}</h2>
-      <p>
-        {project
-          ? t(
-              "从已保存的 Blender 场景开始，所有修改都在副本中进行。",
-              "Start from a saved Blender scene. Changes stay in a copy.",
-            )
-          : t(
-              "选择一个本地文件夹，管理场景、版本和协作房间。",
-              "Choose a local folder for your scenes, versions and rooms.",
-            )}
-      </p>
-      {project && (
-        <>
-          <label>
-            {t("会话名称", "Session name")}
-            <input
-              value={title}
-              maxLength={100}
-              placeholder={defaultTitle}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </label>
+    <div className="st-first-options">
+      {!workspace && (
+        <button onClick={() => void choose().catch((e) => fail(String(e)))}>
+          <FolderOpen size={16} />
+          {tr("work_open_project")}
+        </button>
+      )}
+      <details className="st-start">
+        <summary>
+          <SlidersHorizontal size={14} />
+          {t("会话设置", "Conversation settings")}
+        </summary>
+        <label>
+          {t("会话名称", "Name")}
+          <input
+            maxLength={100}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={t("新对话", "New conversation")}
+          />
+        </label>
+        {!!workspace && (
           <label>
             {t("模型来源", "Model source")}
-            <select value={room} onChange={(event) => setRoom(event.target.value)}>
-              <option value="">{t("外部运行时 · 无需 API", "External runtimes · no API required")}</option>
+            <select value={room} onChange={(e) => setRoom(e.target.value)}>
+              <option value="">{t("外部客户端", "External clients")}</option>
               {available.map((item) => (
                 <option key={item.id} value={item.id}>
                   Native · {item.title}
@@ -131,30 +97,13 @@ export default function SceneStart({
               ))}
             </select>
           </label>
-        </>
-      )}
-      {error && <p role="alert">{error}</p>}
-      <button type="submit" className="primary" disabled={busy}>
-        {project ? (
-          <>
-            {t("创建会话", "Create session")} <ArrowRight size={16} />
-          </>
-        ) : (
-          <>
-            <FolderOpen size={16} /> {tr("work_open_project")}
-          </>
         )}
-      </button>
-      {onCancel ? (
-        <button type="button" onClick={onCancel}>
-          {tr("cancel")}
+        <button className="primary" disabled={busy} onClick={start}>
+          <MessageSquarePlus size={15} />
+          {t("创建会话", "Create session")}
         </button>
-      ) : (
-        <button type="button" onClick={onNewRoom}>
-          <Plus size={15} />
-          {tr("new_room")}
-        </button>
-      )}
-    </form>
+        <button onClick={onNewRoom}>{tr("new_room")}</button>
+      </details>
+    </div>
   );
 }

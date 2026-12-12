@@ -1,3 +1,4 @@
+import { bindingSchema, messageSchema } from "./conversation";
 import { EngineChecks } from "./engine";
 import { editor } from "./editor";
 import { join } from "node:path";
@@ -17,15 +18,6 @@ import { probe } from "./external";
 import type { StudioStore } from "./store";
 
 const id = z.string().min(1).max(250);
-const binding = z
-  .object({
-    runtime: z.enum(["native_ai_sdk", "codex", "antigravity"]),
-    model: id,
-    effort: id.optional(),
-    agentId: id.optional(),
-    subscriptionOnly: z.boolean().optional(),
-  })
-  .strict();
 export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
   const app = new Hono();
   app.onError((e, c) =>
@@ -41,9 +33,17 @@ export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
       409,
     ),
   );
+  app.get("/defaults", (c) => c.json(store.defaults(id.optional().parse(c.req.query("workspace")))));
   app.get("/sessions", (c) => c.json(store.list(id.parse(c.req.query("workspace")))));
   app.post("/sessions", async (c) => {
-    const body = z.object({ workspace: id, title: id, room: id.nullable() }).parse(await c.req.json());
+    const body = z
+      .object({ workspace: id.nullable(), title: id, room: id.nullable() })
+      .strict()
+      .parse(await c.req.json());
+    if (body.workspace === null) {
+      if (body.room !== null) throw Error("studio_room_unavailable");
+      return c.json(store.createLocal(body.title));
+    }
     return c.json(store.create(body.workspace, body.title, body.room));
   });
   app.get("/:session", (c) => {
@@ -65,7 +65,7 @@ export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
     const body = z
       .object({
         level: z.enum(["global", "project", "session"]),
-        bindings: z.partialRecord(z.enum(studioRoles), binding),
+        bindings: z.partialRecord(z.enum(studioRoles), bindingSchema),
       })
       .parse(await c.req.json());
     const s = store.session(c.req.param("session"));
@@ -135,6 +135,9 @@ export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
         "Cache-Control": "no-store",
       });
     });
+    app.post("/:session/messages", async (c) =>
+      c.json(await tasks.message(c.req.param("session"), messageSchema.parse(await c.req.json()))),
+    );
     app.post("/:session/tasks", async (c) =>
       c.json(await tasks.start(c.req.param("session"), startSchema.parse(await c.req.json()))),
     );
@@ -165,6 +168,7 @@ export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
         .min(0)
         .parse(c.req.query("after") ?? 0);
       return streamSSE(c, async (stream) => {
+        let preview = "";
         while (!stream.aborted) {
           const task = tasks.get(session, id);
           for (const event of tasks.events(task, cursor)) {
@@ -172,6 +176,14 @@ export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
             cursor = event.seq;
           }
           if (task.status !== "running") break;
+          const text = tasks.partial(task);
+          if (text && text !== preview) {
+            preview = text;
+            await stream.writeSSE({
+              event: "studio.partial",
+              data: JSON.stringify({ kind: "partial", runId: id, text }),
+            });
+          }
           await stream.sleep(300);
         }
       });

@@ -501,13 +501,6 @@
   max-width: 100%;
 }
 
-.st-welcome {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  padding: 24px;
-  overflow-y: auto;
-}
 .st-start {
   margin: auto;
   width: min(360px, 100%);
@@ -580,3 +573,42 @@
 .st .st-label {flex-wrap:wrap;}
 .st .st-actions {gap:6px;}
 .st .st-actions button {font-size:.86rem;}
+
+.st-intro .st-mark {width:114px}
+.st-first-options {width:min(360px,100%);display:grid;justify-items:center}
+.st-first-options > button {color:var(--accent)}
+.st .st-first-options .st-start {padding:0}
+.st-first-options summary {justify-content:center; color:var(--muted);font-size:.9rem}
+.st-inline-import {padding:16px 20px;background:var(--mid);border:1px solid var(--line);border-radius:16px;max-width:450px}
+.st-inline-import .st-row {justify-content:space-between}
+.st-inline-import h3 {margin:0}
+.st-inline-import .st-import-form {text-align:left;max-width:none}
+.st .st-model-button {max-width:40%}
+.st-model-button span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st .st-tools .st-send,.st .st-tools .st-stop {margin-left:auto;min-width:34px;min-height:34px;justify-content:center;padding:8px}
+.st .st-tools .st-stop {background:var(--tint);color:var(--accent)}
+.st .st-compose .st-row {gap:5px}
+.st .st-model-button,.st .st-tools select {font-size:.9rem;padding-inline:6px}
+.st .st-tools .st-add {display:flex;align-items:center}
+.st .st-tools input[type=file] {cursor:pointer;width:100%;height:100%;padding:0}
+.st .st-chips button {max-width:100%;overflow-wrap:anywhere;background:var(--low)}
+.st .st-turn {margin:6px 0 28px;font-size:1rem;line-height:1.7}
+.st .st-turn:last-of-type {margin-bottom:0}
+.st-question {display:table;max-width:87%;padding:10px 16px;background:var(--tint);border-radius:18px 18px 5px 18px;margin:0 0 24px auto;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
+.st .st-author {display:flex;align-items:center;gap:9px;font-weight:600;line-height:1.4;overflow-wrap:anywhere;margin:0 0 8px}
+.st .st-author span {min-width:0}
+.st .st-author i {flex:none;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.st .st-author i.is-live {background:#20ad80;box-shadow:0 0 0 4px var(--tint)}
+.st .st-author small {font-weight:400}
+.st .st-author button {margin-left:auto;font-weight:500;flex:none}
+.st .st-author button,.st .st-turn > button {color:var(--muted);font-size:.85rem}
+.st .st-turn .st-answer,.st .st-turn .st-answer p,.st .st-streaming {font-size:1rem;line-height:1.75;color:var(--text);overflow-wrap:anywhere;user-select:text}
+.st .st-streaming {white-space:pre-wrap}
+.st .st-answer pre {max-width:100%;overflow:auto;border-radius:10px;padding:12px;background:var(--low)}
+.st .st-answer table {display:block;max-width:100%;overflow:auto}
+.st .st-answer h3 {display:block}
+.st .st-turn .st-result {border:none;margin-top:0;padding:0}
+.st .st-turn .st-result .st-row {margin-top:0}
+.st .st-turn .st-result button {font-size:.85rem}
+.st .st-target {gap:2px}
+.st .st-config .primary {margin-bottom:10px}
