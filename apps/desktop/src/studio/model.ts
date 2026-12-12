@@ -139,7 +139,7 @@ export function notice(reason: string, t: Lang) {
     studio_project_changed: t("项目已变更，请重新打开。", "Project changed. Reopen it."),
     studio_room_unavailable: t("关联房间不可用，请检查房间状态。", "Linked room unavailable. Check its status."),
   };
-  return Object.hasOwn(errors, key) ? errors[key]! : key;
+  return Object.prototype.hasOwnProperty.call(errors, key) ? errors[key]! : key;
 }
 
 // A lost response must not charge the same confirmed turn twice on retry.
