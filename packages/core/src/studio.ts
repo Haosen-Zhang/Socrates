@@ -62,6 +62,14 @@ export function freezeStudioRole(role: StudioRole, binding: StudioBinding, conne
   });
 }
 export interface SceneObject {
+  parent?: string | null;
+  collections?: string[];
+  bounds?: number[][];
+  dimensions?: number[];
+  modifiers?: string[];
+  instances?: number;
+  data?: string;
+  materials?: { name: string; users: number; linked: boolean }[];
   name: string;
   type: string;
   selected: boolean;
@@ -75,6 +83,9 @@ export interface SceneObject {
   writable?: boolean;
 }
 export interface SceneReport {
+  units?: string;
+  metersPerUnit?: number;
+  dependencies?: { name: string; packed: boolean }[];
   version: string;
   name: string;
   frame: number;
@@ -174,4 +185,55 @@ export interface WorkLine {
   edits?: LightingEdit[];
   feedback?: string;
   message?: string;
+}
+
+export interface LanternRecipe {
+  height: number;
+  width: number;
+  emission: number;
+  stone: [number, number, number];
+}
+export interface MeshAudit {
+  name: string;
+  vertices: number;
+  faces: number;
+  dimensions: number[];
+  origin: number[];
+  bounds: number[][];
+  units: string;
+  up: string;
+  manifold: boolean;
+  normals: boolean;
+  uv: boolean;
+  materials: string[];
+  missingTextures: string[];
+}
+export interface LanternAsset {
+  id: string;
+  session: string;
+  parent?: string;
+  base: string;
+  recipe: LanternRecipe;
+  created: string;
+  hashes: Record<string, string>;
+  views: Record<string, string>;
+  report: {
+    recipe: LanternRecipe;
+    blender: string;
+    original: MeshAudit;
+    reopened: MeshAudit;
+    exchange: MeshAudit;
+    linked: boolean;
+    collision: boolean;
+    rebuild: string[];
+    forward: string;
+  };
+}
+export interface EditorStatus {
+  mode: "background" | "editor" | "stale";
+  dirty?: boolean;
+  scene?: string;
+  version?: string;
+  selected?: string[];
+  instance?: number;
 }

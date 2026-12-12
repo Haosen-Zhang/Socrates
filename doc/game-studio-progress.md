@@ -32,3 +32,11 @@ G02 [PR #164](https://github.com/Haosen-Zhang/Socrates/pull/164) e6af47f [macOS 
 - 起点 6c2b97a。studio/swarm.ts、journal.ts、tasks.ts、routes.ts 和 Team.tsx。按角色选择池与并发、调用次数上限，默认三路。结构化任务并行，技术成员给约束和证据，Lighting 给参数。逐项交 Verifier，退回一次，副本写入仍单路。独立私信在等待审批或工作线完成且有并发余量时可发送。私信单独线程，公开变更走主对话。引擎和建模工具另走 G04–G05 的显式操作。
 - bun scripts/studio/loop.ts --swarm，真实 Blender 与两个受控协议，两轮各 8 次调用，Lighting 与 Tools 并行，退回 Lighting 一次后通过，Coordinator 复核并交人判断。首次脚本尾部误查 Orchestrator 文字，改为按模式断言对应角色后完整重跑。无真实订阅或审美判断。
 - 定向 466 通过，含受控进程时间区间交集、错序、重复、私信、断开后按游标读取、暂停、停止单人、取消与拒绝。Chromium 查看 Board / 独立标签 / Graph，保留草稿，回放无 POST。已修复标签切换时重复 React 键。类型、lint、build、diff 检查通过。下一步真实参数化建模。
+
+G03 [PR #166](https://github.com/Haosen-Zhang/Socrates/pull/166) b6ceeb1。macOS 首次在 workspace-command-runner.test.ts:144 的 100 毫秒时限失败，同一提交未经修改[重跑全量通过](https://github.com/Haosen-Zhang/Socrates/actions/runs/48977016845/attempts/2)。Linux 1106 / 227 / 6 / 35，无新增失败名称。
+
+## G04 · #167 · codex/g04-blender-tools
+
+- 起点 8f326cd。迁移 043、studio/assets.ts、lantern.py、scene.py、editor.ts 和桌面 Lantern.tsx。直接使用 Blender 4.3 的 bpy、bmesh、内置 FBX 模块。没有打包 GPL 插件或任意 Python 接口。参数建议需要用户单独发起，显示后由用户生成独立副本。保留场景基线、参数、父资产、灰盒、链接实例、材质、三张 PNG、工程、FBX、重导工程与 SHA-256。
+- bun scripts/studio/model.ts 在隔离工程生成 1.45 m 和 1.92 m 两版，改参、并发重试、回执恢复、手改拒绝、重开和空工程回读通过。第二版 2628 顶点、2534 面，底中心原点不动，Z 向上，有 UV、三个材质槽、闭合几何、法线及 UCX 壳，未依赖外部贴图。Chromium 下载 FBX 的摘要与回执一致。额外跑了 bun scripts/studio/loop.ts 检查扩展后的场景差异。
+- 定向 468 通过，冻结安装、类型、lint、build、diff 检查通过。可选 scripts/studio/editor_status.py 在 Blender 后台实际注册、写状态、注销通过。交互式插件、Windows、模型真实建议未验收。后台只处理可信已保存副本，不覆盖用户文件。下一步 G05 使用同一份 FBX。

@@ -1,3 +1,4 @@
+import { Lantern, Editor } from "./Lantern";
 import { Team } from "./Team";
 import { studioWorkers, type StudioWorker } from "@socrates/core";
 import { Connections, Summary, active, Log, useRuns } from "./Runs";
@@ -223,6 +224,7 @@ function Session({
   const [wide, enlarge] = useState(false);
   const [pane, tab] = useState<WorkspaceDockMode>(innerWidth >= 980 ? "overview" : "closed");
   const [size, resize] = useState(Number(localStorage.getItem("studio-width")) || 400);
+  const [modeling, model] = useState(false);
   const [settings, configure] = useState(false);
   const [narrow, compact] = useState(innerWidth < 980);
   const [filter, search] = useState("");
@@ -274,6 +276,7 @@ function Session({
     versions.find((v) => v.id === picked?.parent) ??
     (picked !== base ? base : versions.filter((v) => v !== picked).slice(-1)[0]);
   const select = (v: SceneVersion) => {
+    model(false);
     choose(v.id);
     if (narrow) showLeft(false);
     if (v.id !== picked?.id) update({ region: undefined, objects: [] });
@@ -302,7 +305,7 @@ function Session({
   };
   const submit = () =>
     void attempt(async () => {
-      if (!base || !draft.text.trim()) return;
+      if (!base || modeling || !draft.text.trim()) return;
       const warning = t(
         "将按已选角色发送指令和场景图，可能消耗订阅或 API 费用。继续吗？",
         "Share the instruction and scene images with the chosen roles? Subscription or API charges may apply.",
@@ -350,6 +353,25 @@ function Session({
             {picked.report.frame} f · {picked.report.view} · EV {picked.report.exposure}
           </p>
           <small>SHA-256 · {picked.hash.slice(0, 16)}</small>
+          <Editor {...{ t, request, id }} v={picked} attach={(objects) => update({ objects })} />
+          {picked.report.objects
+            .filter((o) => draft.objects.includes(o.name))
+            .map((o) => (
+              <details key={o.name}>
+                <summary>
+                  {o.name} · {o.type}
+                </summary>
+                <small>
+                  {o.collections?.join(" / ")} · {o.parent ?? "—"}
+                  <br />
+                  {o.dimensions?.join(" × ")} · {o.instances} {t("实例", "instances")}
+                  <br />
+                  {o.materials?.map((m) => m.name + " × " + m.users).join(", ")}
+                  <br />
+                  {o.modifiers?.join(" / ")}
+                </small>
+              </details>
+            ))}
         </>
       )}
       <label>{t("导入已保存的副本", "Import saved copy")}</label>
@@ -545,6 +567,12 @@ function Session({
               <PanelLeft size={17} />
             </button>
             <strong>{data?.session.title ?? "…"}</strong>
+            {base && (
+              <button aria-pressed={modeling} onClick={() => model(!modeling)}>
+                <Box size={16} />
+                {t("建模", "Modeling")}
+              </button>
+            )}
           </div>
           <div className="st-row">
             <button
@@ -579,7 +607,9 @@ function Session({
           </div>
         </header>
         <div className="st-talk">
-          {picked ? (
+          {modeling && base ? (
+            <Lantern {...{ hs, t, id, request }} base={base.id} mode={draft.mode} goal={draft.text} />
+          ) : picked ? (
             <>
               <div className="st-caption">
                 <span className="st-dot" /> Blender · {t("后台渲染", "Background render")}
@@ -712,6 +742,7 @@ function Session({
                 disabled={
                   busy ||
                   !base ||
+                  modeling ||
                   !draft.text.trim() ||
                   (!running && picked !== base) ||
                   (running && task?.phase === "render")

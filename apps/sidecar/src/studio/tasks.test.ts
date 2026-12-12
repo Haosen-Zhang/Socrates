@@ -286,3 +286,80 @@ test("stop one active worker without cancelling the group; pause and cancel neve
     await close();
   }
 }, 18000);
+
+import { Assets, buildSchema, recipe, suggestSchema } from "./assets";
+import { assertCurrent } from "./candidate";
+import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
+test("lantern suggestions only propose parameters, deduplicate paid attempts and cannot inject scripts", async () => {
+  const { store, s, driver, close } = await controlled();
+  try {
+    const api = new Assets(store);
+    const params = recipe.parse({ height: 1.6, width: 0.48, emission: 5, stone: [0.1, 0.2, 0.3] });
+    const input = suggestSchema.parse({
+      request: crypto.randomUUID(),
+      base: s.baseline,
+      confirm: true,
+      recipe: params,
+      role: "executor",
+      goal: "taller",
+    });
+    let count = 0;
+    driver.call = async ({ assignment, images }) => {
+      count++;
+      expect(assignment.tool).toBe("propose_lantern");
+      expect(images).toHaveLength(1);
+      return { output: { ...params, height: 2 }, usage:undefined };
+    };
+    expect((await api.suggest(driver, s.id, input)).recipe.height).toBe(2);
+    await api.suggest(driver, s.id, input);
+    expect(count).toBe(1);
+    expect(api.list(s.id)).toHaveLength(0);
+    expect(() => recipe.parse({ ...params, python: "import os" })).toThrow();
+    expect(() => recipe.parse({ ...params, height: 4, width: 0.18 })).toThrow();
+    expect(() => buildSchema.parse({ ...input, confirm: false })).toThrow();
+    await expect(api.suggest(driver, s.id, { ...input, goal: "other" })).rejects.toThrow("request_conflict");
+  } finally {
+    await close();
+  }
+});
+test("write leases recheck the source after waiting, refuse dirty editor status and reject stale baselines", async () => {
+  const { store, s, close } = await controlled();
+  const base = s.baseline!,
+    v = store.version(s.id, base);
+  const path = join(store.project(s.workspaceId).ws.canonicalPath, v.source);
+  const folder = join(tmpdir(), "socrates-status-" + digest(path.replaceAll("\\", "/")));
+  mkdirSync(folder, { mode: 0o700 });
+  try {
+    const file = join(folder, "123.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        version: "4.3",
+        scene: "a",
+        instance: 123,
+        dirty: true,
+        updated: Date.now() / 1000,
+        selected: [],
+      }),
+    );
+    expect(() => assertCurrent(store, s.id, base, v)).toThrow("unsaved_changes");
+    expect(() => assertCurrent(store, s.id, "stale", v)).toThrow("stale_baseline");
+    rmSync(file);
+    const lock = await store.leases.acquireQueued(s.workspaceId, "held");
+    const api = new Assets(store);
+    const promise = api.build(s.id, {
+      base,
+      confirm: true,
+      request: crypto.randomUUID(),
+      recipe: { height: 1, width: 0.4, emission: 3, stone: [0.1, 0.1, 0.1] },
+    });
+    writeFileSync(path, "manual change");
+    store.leases.release(lock.id);
+    await expect(promise).rejects.toThrow("source_changed");
+    expect(api.list(s.id)).toHaveLength(0);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+    await close();
+  }
+});
