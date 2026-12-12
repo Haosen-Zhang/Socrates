@@ -81,7 +81,11 @@ export function SidebarEntityMenu({
     <div
       ref={menuRef}
       className="pixel-card anim-panel fixed z-[90] w-48 overflow-hidden py-1"
-      style={{ left: menu.x, top: menu.y }}
+      style={{
+        left: Math.max(6, Math.min(menu.x, window.innerWidth - 212)),
+        top: Math.max(6, Math.min(menu.y, window.innerHeight - 260)),
+        maxHeight: "calc(100dvh - 12px)", overflowY: "auto"
+      }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >

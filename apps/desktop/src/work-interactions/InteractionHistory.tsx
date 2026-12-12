@@ -18,6 +18,7 @@ export default function InteractionHistory({path,handshake,en,roomId,onOpenRoom,
   void load();return()=>{c.abort();clearTimeout(timer);};
  },[path,handshake,roomId,revision]);
  const tr=(zh:string,english:string)=>en?english:zh;
+ if (!rows.length && !error) return null;
  return <details className="text-sm" data-interaction-history><summary>{tr('指示与备注','Instructions and notes')} · {rows.length}</summary>
   {error&&<p role="alert">{error}</p>}
   <ol className="max-h-64 overflow-y-auto space-y-3">{rows.slice(-limit).map(row=><li key={row.id} data-interaction-id={row.id} data-interaction-status={row.status}><p className="whitespace-pre-wrap break-words">{row.input.content}</p><small>{row.input.action} · {row.status} · {new Date(row.createdAt).toLocaleString()}</small>{row.reason&&<p>{row.reason}</p>}{row.commandId&&row.roomId&&<button type="button" className="pixel-button px-2 py-1" onClick={()=>setSelected(row)}>{tr('查看此轮运行','View this run')}</button>}</li>)}</ol>

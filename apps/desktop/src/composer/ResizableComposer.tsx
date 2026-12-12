@@ -1,3 +1,4 @@
+import { RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { clampComposerHeight, COMPOSER_DEFAULT_HEIGHT, composerHeightFromKey, composerHeightFromPointer, composerMaxHeight } from "./composerMachine";
 import { useT } from "../store";
@@ -64,7 +65,7 @@ export default function ResizableComposer({ children, configured = false, label 
       }}
       onPointerCancel={() => { drag.current = null; }}
     />
-    <button type="button" className="pixel-button absolute right-2 top-1 z-10 px-2 py-0.5 text-[10px]" aria-label={t("composer_reset_height")} title={t("composer_reset_height")} onClick={() => apply(COMPOSER_DEFAULT_HEIGHT)}>{t("composer_reset_height")}</button>
+    {height !== COMPOSER_DEFAULT_HEIGHT && <button type="button" className="wb-control absolute right-2 top-1 z-10" aria-label={t("composer_reset_height")} title={t("composer_reset_height")} onClick={() => apply(COMPOSER_DEFAULT_HEIGHT)}><RotateCcw size={14}/></button>}
     {children}
   </div>;
 }

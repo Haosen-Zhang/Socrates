@@ -1,3 +1,4 @@
+import { Check, Columns2, Scan } from "lucide-react";
 import { useState, useEffect, useRef, type PointerEvent } from "react";
 import type { SceneVersion } from "@socrates/core";
 import { sidecarFetch, type Handshake } from "../transport";
@@ -140,7 +141,7 @@ export function Art({
             draw(false);
           }}
         >
-          ◧ {t("对比", "Compare")}
+          <Columns2 size={14} /> {t("对比", "Compare")}
         </button>
         <button
           aria-pressed={paint}
@@ -149,11 +150,12 @@ export function Art({
             toggle(false);
           }}
         >
-          ⌖ {t("改这里", "Mark area")}
+          <Scan size={14} /> {t("改这里", "Mark area")}
         </button>
         {rect && <button onClick={() => mark(undefined)}>{t("清除标记", "Clear")}</button>}
-        <button className="primary" disabled={isBase || busy} onClick={adopt}>
-          {isBase ? "✓ " + t("已采用", "Selected") : t("采用此版", "Adopt")}
+        <button className={isBase ? "st-adopted" : "primary"} disabled={isBase || busy} onClick={adopt}>
+          {isBase && <Check size={14} />}
+          {isBase ? t("已采用", "Selected") : t("采用此版", "Adopt")}
         </button>
       </div>
       {paint && (

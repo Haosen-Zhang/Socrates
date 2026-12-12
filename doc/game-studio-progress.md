@@ -48,3 +48,9 @@ G04 [PR #168](https://github.com/Haosen-Zhang/Socrates/pull/168) 2e4e150 [macOS 
 - 起点 6831513。迁移 044。工作台建模页 → engine.ts → 独立 5.5 测试项目 → unreal_editor.py。校验同一份资产摘要，目标命名空间、导入结果、厘米尺寸、轴向、枢轴、材质、碰撞、可见性及相机 PNG。可重试和清理带所有权标记的暂存目录。增加 Windows Studio CI。
 - 定向 471 通过，类型、lint、build 和 diff 检查通过。python3 scripts/studio/test_unreal.py 三项通过。受控协议覆盖成功、缺插件、版本不符、断连、超时、部分成功、重复请求、外来回执和拒绝越界清理。真实资产运行本机脚本正确报告 studio_engine_missing。协议验证通过，UE5 真机未验收。没有伪造 UE 图、PIE 或真实推理证据。
 - Chromium 最终通过 Work 发送一轮 Swarm，使用独立受控外部进程，通过 SSE、私聊隔离、审批与真实 Blender 出图，采用再撤回并核对入库历史。另复查缺引擎禁用状态和 FBX 下载。Tauri 原生操作、IME、真机账号、实际工具和《潮门》复验见[本机验收清单](game-studio-acceptance.md)。后续以 GitHub 实际提交和 Actions 记录为准。
+
+## 统一 Work 窗口 · #171 · codex/unify-workbench
+
+- 起点 85d162d。9fcddf5 把 Studio 接到 Work 默认视图，复用 React Activity、portal、Lucide、现有窗口工具栏、项目与房间存储。侧栏切换场景、版本和房间，项目工具保留原有任务入口。选择查看项目不改变房间执行目录。切换页面时保留输入草稿，隐藏房间停止监听附件。标题和列表复用任务状态，暂停任务仍阻止移除项目。保存布局不访问代理凭据，显式更改凭据仍走原处理流程。c91e49a 补充原生文件浏览的平台说明。
+- c91e49a 定向 485 通过，包含项目和会话恢复、状态映射、文案与凭据锁定，冻结安装、类型、lint、桌面构建和 diff 检查通过。Debian 13 上 9fcddf5 全量 1118 通过、6 跳过、227 失败、35 错误，基线 85d162d 为 1111 / 6 / 227 / 35。失败名称和次数一致。原生文件访问仍限 macOS。
+- Chromium 通过隔离数据目录和本机 sidecar 检查首次启动、暂停房间、折叠与重启、两种配色、窄窗、Chat 切换、房间草稿、移除拦截、创建会话与再次渲染。使用自制 Courtyard 和 Blender 4.3.2。Tauri 握手及 macOS 布局标识由测试注入，未发起模型请求。CI 结果见关联 PR，原生窗口和系统输入法见[本机验收清单](game-studio-acceptance.md)。

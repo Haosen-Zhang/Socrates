@@ -7,8 +7,8 @@ import { budgetAtomic, formatAtomic, quoteBinding, QuoteRequestGuard, type Bound
 import RoutePreviewControls from "../routing/RoutePreviewControls";
 import { routingMessage } from "../routing/labels";
 
-export default function ComposerCostControls({ session, content, mentions, intent, attachmentIds, workspaceRefIds, disabled, onChange, verificationPlanId, routingCandidateId, onCandidateChange, leading, trailing }: {
-  session: ConversationSession; content: string; mentions: RoomMention[]; intent: RoomCommandIntent;
+export default function ComposerCostControls({ expanded, session, content, mentions, intent, attachmentIds, workspaceRefIds, disabled, onChange, verificationPlanId, routingCandidateId, onCandidateChange, leading, trailing }: {
+  expanded: boolean; session: ConversationSession; content: string; mentions: RoomMention[]; intent: RoomCommandIntent;
   attachmentIds: string[]; workspaceRefIds: string[]; disabled: boolean;
   onChange: (value: BoundCostOptions) => void;
   verificationPlanId?: string; routingCandidateId?: string; onCandidateChange?: (id: string | undefined) => void;
@@ -55,7 +55,8 @@ export default function ComposerCostControls({ session, content, mentions, inten
     return () => { window.clearTimeout(timer); guard.current.invalidate(); controller.abort(); };
   // All input fields are serialized into binding, avoiding array identity rerenders.
   }, [binding, invalid, disabled, handshake, refresh, onChange]);
-  return <div className="mb-2 space-y-2 text-xs">
+  return <div className="wb-budget space-y-2 text-xs">
+    <div hidden={!expanded && !enabled}>
     <div className="flex flex-wrap items-center gap-2">
       {leading}
       <label className="flex items-center gap-1.5"><input type="checkbox" checked={enabled} disabled={disabled} onChange={event => setEnabled(event.target.checked)} />{t("cost_task_budget")}</label>
@@ -66,8 +67,11 @@ export default function ComposerCostControls({ session, content, mentions, inten
         </select>
       </>}
       <button type="button" className="pixel-button px-2 py-1" disabled={disabled || loading || !content.trim()} onClick={() => setRefresh(value => value + 1)}>{loading ? t("cost_quoting") : t("cost_refresh_quote")}</button>
-      {quote && <span role="status">{t("cost_quote")}: {formatAtomic(quote.lowAtomic, quote.currency)} – {formatAtomic(quote.highAtomic, quote.currency)}</span>}
       {trailing}
+    </div>
+    </div>
+    <div className="wb-quote">
+      {quote && <span role="status">{t("cost_quote")}: {formatAtomic(quote.lowAtomic, quote.currency)} – {formatAtomic(quote.highAtomic, quote.currency)}</span>}
       {quote?.route && onCandidateChange && <RoutePreviewControls route={quote.route} candidateId={routingCandidateId} disabled={disabled || loading} onCandidateChange={onCandidateChange} />}
     </div>
     {error && <p role="alert" style={{ color: "var(--pixel-danger)" }}>{routingMessage(t, error)}</p>}

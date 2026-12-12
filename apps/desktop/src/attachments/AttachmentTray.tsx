@@ -3,7 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useCallback, useEffect, useState } from "react";
 import { useStore, useT, type RoomOperationTarget } from "../store";
 import { ATTACHMENT_TRAY_KEYS, useStorePick } from "../selectors";
-import PixelIcon from "../PixelIcon";
+import { Paperclip } from "lucide-react";
 
 export function AttachmentImage({ id, alt, className = "h-12 w-12" }: { id: string; alt: string; className?: string }) {
   const handshake = useStore((state) => state.handshake);
@@ -72,10 +72,10 @@ export default function AttachmentTray() {
   };
 
   return (
-    <div>
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <button type="button" className="pixel-button flex items-center gap-1 px-2 py-1 text-xs" disabled={!workspace} onClick={() => void choose()}>
-          <PixelIcon name="plus" size={14} /> {t("attach_file")}
+    <div className="wb-attachments">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" title={t("attach_file")} aria-label={t("attach_file")} className="wb-control" disabled={!workspace} onClick={() => void choose()}>
+          <Paperclip size={17} />
         </button>
         {draftWorkspaceRefs.map((reference) => (
           <button key={reference.id} type="button" className="pixel-chip" onClick={() => removeDraftWorkspaceRef(reference.id)}>@{reference.relativePath} ×</button>

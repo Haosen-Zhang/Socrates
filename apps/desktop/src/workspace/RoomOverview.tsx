@@ -34,10 +34,27 @@ export default function RoomOverview({ agents, usage, onManageMembers, onShowTas
   const t = useT();
   const unavailable = t("usage_unavailable");
   return <div className="pixel-room-overview">
-    <section className="pixel-room-overview__section" data-section="usage">
+    <section className="pixel-room-overview__section" data-section="members">
       <div className="pixel-room-overview__section-title">
-        <span><PixelIcon name="general" size={17} />{t("room_overview_usage")}</span>
+        <span><PixelIcon name="robot" size={17} />{t("room_overview_members")}</span>
+        <button type="button" className="pixel-button px-2 py-1 text-[10px]" onClick={onManageMembers}>{t("manage_members")}</button>
       </div>
+      <div className="pixel-room-overview__member-list">
+        {agents.map((agent) => <div key={agent.id} className="pixel-room-overview__member">
+          <AgentAvatar src={agent.avatar} label={agent.nickname} size={32} lively={false} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xs font-bold">{agent.nickname}</div>
+            <div className="truncate text-[10px] text-neutral-500">{agent.role || agent.modelId}</div>
+          </div>
+        </div>)}
+      </div>
+      {onShowTasks && <button type="button" className="pixel-button mt-3 w-full px-2 py-1.5 text-xs" onClick={onShowTasks}>{t("task_history", { n: taskCount ?? 0 })}</button>}
+    </section>
+    <details className="pixel-room-overview__section" data-section="usage">
+      <summary className="pixel-room-overview__section-title">
+        <span><PixelIcon name="general" size={17} />{t("room_overview_usage")}</span>
+        <span aria-hidden>⌄</span>
+      </summary>
       <div className="pixel-room-overview__usage-list">
         {agents.map((agent) => {
           const summary = usage.find((item) => item.agentId === agent.id);
@@ -75,22 +92,6 @@ export default function RoomOverview({ agents, usage, onManageMembers, onShowTas
           </article>;
         })}
       </div>
-    </section>
-    <section className="pixel-room-overview__section" data-section="members">
-      <div className="pixel-room-overview__section-title">
-        <span><PixelIcon name="robot" size={17} />{t("room_overview_members")}</span>
-        <button type="button" className="pixel-button px-2 py-1 text-[10px]" onClick={onManageMembers}>{t("manage_members")}</button>
-      </div>
-      <div className="pixel-room-overview__member-list">
-        {agents.map((agent) => <div key={agent.id} className="pixel-room-overview__member">
-          <AgentAvatar src={agent.avatar} label={agent.nickname} size={32} lively={false} />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-xs font-bold">{agent.nickname}</div>
-            <div className="truncate text-[10px] text-neutral-500">{agent.role || agent.modelId}</div>
-          </div>
-        </div>)}
-      </div>
-      {onShowTasks && <button type="button" className="pixel-button mt-3 w-full px-2 py-1.5 text-xs" onClick={onShowTasks}>{t("task_history", { n: taskCount ?? 0 })}</button>}
-    </section>
+    </details>
   </div>;
 }

@@ -1,3 +1,4 @@
+import { recall, remember, studioProject, type WorkSurface } from "./work/workbench";
 import { Studio } from "./studio/Studio";
 import {taskResumeAction} from "./workPackageRecovery";
 import SessionMessageAuthor from "./SessionMessageAuthor";
@@ -18,7 +19,7 @@ import { ActorPicker, ConfirmationDialog, DetailPanel, ErrorNotice, notify } fro
 import { useAnimatedDialogClose } from "./dialog/useAnimatedDialogClose";
 import TeamTaskPanel from "./TeamTaskPanel";
 import RoomCostPanel from "./cost/RoomCostPanel";
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -54,7 +55,7 @@ import { approvalModeOptions } from "./approvalPolicyUi";
 import ApprovalPolicySegmented from "./ApprovalPolicySegmented";
 import { agentRunErrorKey } from "./agentRunErrorUi";
 import { canEditCollaboration, collaborationStrategyOptions, createCollaborationDraft } from "./collaborationSettingsUi";
-import { taskStatusKey } from "./taskSurface";
+import { useRoomStatus } from "./useRoomStatus";
 import WindowRoomToolbar from "./window/WindowRoomToolbar";
 import { clampPanelSize } from "./layout/panelResize";
 import {
@@ -338,8 +339,8 @@ function ArchivedRoomNotice({session}: {session: ConversationSession}) {
 function SingleAgentSession({ chrome }: { chrome: RoomChromeControls }) {
   const {
     sessions, currentSessionId, sessionMessages, agentEvents, agentStreamText, pendingApprovals,
-    agentRunning, activeAgentRunId, agentError, agentCapabilities, updateApprovalPolicy, decideAgentApproval, cancelAgentRun, rewindSessionTo, continueAgentRun, multiStreamAgentId, workspaces, adaptiveStatus, adaptiveCommandId,
-  } = useStorePick("sessions", "currentSessionId", "sessionMessages", "agentEvents", "agentStreamText", "pendingApprovals", "agentRunning", "activeAgentRunId", "agentError", "agentCapabilities", "updateApprovalPolicy", "decideAgentApproval", "cancelAgentRun", "rewindSessionTo", "continueAgentRun", "multiStreamAgentId", "workspaces", "adaptiveStatus", "adaptiveCommandId");
+    agentRunning, activeAgentRunId, agentError, agentCapabilities, updateApprovalPolicy, decideAgentApproval, cancelAgentRun, rewindSessionTo, continueAgentRun, multiStreamAgentId, workspaces, adaptiveCommandId,
+  } = useStorePick("sessions", "currentSessionId", "sessionMessages", "agentEvents", "agentStreamText", "pendingApprovals", "agentRunning", "activeAgentRunId", "agentError", "agentCapabilities", "updateApprovalPolicy", "decideAgentApproval", "cancelAgentRun", "rewindSessionTo", "continueAgentRun", "multiStreamAgentId", "workspaces", "adaptiveCommandId");
   // 窗口化：长会话只渲染最近 N 条，更早的可展开
   const [sessionLimit, setSessionLimit] = useState(DEFAULT_WINDOW_SIZE);
   useEffect(() => setSessionLimit(DEFAULT_WINDOW_SIZE), [currentSessionId]);
@@ -378,7 +379,7 @@ function SingleAgentSession({ chrome }: { chrome: RoomChromeControls }) {
   const liveReasoningSummaries = reasoningSummaries.filter((summary) => summary.id === "live-reasoning-summary");
   const streamingText = agentStreamText;
   const strategy = session?.collaboration.strategy ?? "single";
-  const status = adaptiveStatus?`route_status_${adaptiveStatus}`:taskStatusKey(agentError ? "failed" : agentRunning ? "executing" : null);
+  const status = useRoomStatus(session);
   const strategyStatus = `${session?.kind === "chat" ? `Chat · ${t(session.collaboration.discussion.enabled ? "team_discussion":"direct_response")}` : t(`strategy_${strategy}`)} · ${t(status)}`;
   const lastWorkspaceSignal=[...agentEvents].reverse().find(event=>(event.type === "extension" && event.name === "workspace_queued") || (event.type === "status" && ["running","ready"].includes(event.status)));
   const queued=agentRunning && lastWorkspaceSignal?.type === "extension";
@@ -527,8 +528,8 @@ function MultiPlanCard({ plan }: { plan: MultiPlan }) {
 function MultiAgentSession({ chrome }: { chrome: RoomChromeControls }) {
   const {
     sessions, currentSessionId, sessionMessages, currentMultiTask, multiRunning, multiError, multiStreamAgentId, multiLiveStreams, agentRunning, agentStreamText, agentError, cancelAgentRun,
-    loadMultiTask, decideMultiApproval, cancelMultiTask, pauseMultiTask, resumeMultiTask, retryMultiTask, rewindSessionTo, adaptiveStatus, adaptiveCommandId,
-  } = useStorePick("sessions", "currentSessionId", "sessionMessages", "currentMultiTask", "multiRunning", "multiError", "multiStreamAgentId", "multiLiveStreams", "agentRunning", "agentStreamText", "agentError", "cancelAgentRun", "loadMultiTask", "decideMultiApproval", "cancelMultiTask", "pauseMultiTask", "resumeMultiTask", "retryMultiTask", "rewindSessionTo", "adaptiveStatus", "adaptiveCommandId");
+    loadMultiTask, decideMultiApproval, cancelMultiTask, pauseMultiTask, resumeMultiTask, retryMultiTask, rewindSessionTo, adaptiveCommandId,
+  } = useStorePick("sessions", "currentSessionId", "sessionMessages", "currentMultiTask", "multiRunning", "multiError", "multiStreamAgentId", "multiLiveStreams", "agentRunning", "agentStreamText", "agentError", "cancelAgentRun", "loadMultiTask", "decideMultiApproval", "cancelMultiTask", "pauseMultiTask", "resumeMultiTask", "retryMultiTask", "rewindSessionTo", "adaptiveCommandId");
   // 窗口化：长会话只渲染最近 N 条，更早的可展开
   const [sessionLimit, setSessionLimit] = useState(DEFAULT_WINDOW_SIZE);
   useEffect(() => setSessionLimit(DEFAULT_WINDOW_SIZE), [currentSessionId]);
@@ -550,9 +551,7 @@ function MultiAgentSession({ chrome }: { chrome: RoomChromeControls }) {
   const terminal = !currentMultiTask || ["failed", "cancelled", "completed"].includes(currentMultiTask.state);
   const pausable = currentMultiTask && ["preparing", "discussing", "synthesizing", "executing", "awaiting_tool_approval"].includes(currentMultiTask.state);
   const strategy = session?.collaboration.strategy ?? "team";
-  const status = adaptiveStatus?`route_status_${adaptiveStatus}`:taskStatusKey(
-    multiError || agentError ? "failed" : agentRunning ? "discussing" : multiRunning && !currentMultiTask ? "preparing" : currentMultiTask?.state ?? null,
-  );
+  const status = useRoomStatus(session);
   const strategyStatus = `${t(`strategy_${strategy}`)} · ${t(status)}`;
   const resumeAction=currentMultiTask ? taskResumeAction(currentMultiTask) : "resume";
   const handleResume=()=>{
@@ -614,7 +613,7 @@ function MultiAgentSession({ chrome }: { chrome: RoomChromeControls }) {
   </div>;
 }
 
-function NewRoomDialog({ onClose, presetWorkspaceId, kind, onOpenSettings, settingsOpen }: { onClose: () => void; presetWorkspaceId?: string | null; kind: "chat" | "cowork"; onOpenSettings: () => void; settingsOpen:boolean }) {
+function NewRoomDialog({ onClose, onCreated, presetWorkspaceId, kind, onOpenSettings, settingsOpen }: { onCreated: () => void; onClose: () => void; presetWorkspaceId?: string | null; kind: "chat" | "cowork"; onOpenSettings: () => void; settingsOpen:boolean }) {
   const { agents, workspaces, createRoomFromDraft, registerWorkspacePath } = useStorePick(
     "agents",
     "workspaces",
@@ -678,6 +677,7 @@ function NewRoomDialog({ onClose, presetWorkspaceId, kind, onOpenSettings, setti
         primaryAgentId,
         workspaceSelection,
       });
+      onCreated();
       dialog.close();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -696,7 +696,6 @@ function NewRoomDialog({ onClose, presetWorkspaceId, kind, onOpenSettings, setti
       >
         <header className="mb-5 flex items-start justify-between gap-4">
           <div>
-            <div className="pixel-kicker">NEW PARTY</div>
             <h2 id="new-room-title" className="text-xl font-bold">{t("new_room_title")}</h2>
             <p className="mt-1 text-sm text-neutral-500">{t(kind === "chat" ? "new_chat_room_subtitle":"new_room_subtitle")}</p>
           </div>
@@ -1226,7 +1225,10 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
   const { rooms, agents, sessions, workspaces, activeWorkspace, currentRoomId, currentSessionId, config, updateConfig, messages, streaming, activeTaskId, rewindTo, chatError, tasks, usageSummaries, clearChatError, handshake, roomNavigation, commandExecutionKind } =
     useStorePick("rooms", "agents", "sessions", "workspaces", "activeWorkspace", "currentRoomId", "currentSessionId", "config", "updateConfig", "messages", "streaming", "activeTaskId", "rewindTo", "chatError", "tasks", "usageSummaries", "clearChatError", "handshake", "roomNavigation", "commandExecutionKind");
   const mode=roomNavigation.mode;
-  const [studio,showStudio]=useState(false);
+  const [surface, setSurface] = useState<WorkSurface>("studio");
+  const [sceneProject, setSceneProject] = useState(() => recall("socrates.studio.project"));
+  const [sceneNavigation, setSceneNavigation] = useState<HTMLDivElement | null>(null);
+  const [drawer, setDrawer] = useState(false);
   const bubbleBusy = !!streaming || !!activeTaskId;
   const t = useT();
   const [creating, setCreating] = useState<false | { presetWorkspaceId: string | null }>(false);
@@ -1239,19 +1241,52 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
   const currentSession = sessions.find((session) => session.id === currentSessionId);
   const boundWorkspaceId = currentSession?.workspaceId ?? null;
   const activeSessionWorkspaceId = workspaces.some((workspace) => workspace.id === boundWorkspaceId && !workspace.archived) ? boundWorkspaceId : null;
-  const projectId = currentSession?.workspaceId ?? activeWorkspace?.id ?? null;
-  const projectKey = projectId ?? "unbound";
-  const [projectContexts,setProjectContexts]=useState<Record<string,WorkContext>>({});
-  const workContext=projectContexts[projectKey] ?? "rooms";
-  const changeWorkContext=useCallback((context:WorkContext)=>setProjectContexts(current=>({...current,[projectKey]:context})),[projectKey]);
-  useEffect(()=>{if(currentSessionId)changeWorkContext("rooms");},[currentSessionId,changeWorkContext]);
-  const project=workspaces.find(workspace=>workspace.id === projectId);
-  const openRooms=useCallback(()=>changeWorkContext("rooms"),[changeWorkContext]);
+  const workContext = mode === "cowork" ? surface : "rooms";
+  const inStudio = workContext === "studio";
+  const inRooms = workContext === "rooms";
+  const projectId = inRooms ? boundWorkspaceId ?? activeWorkspace?.id ?? null
+    : studioProject(workspaces, sceneProject, boundWorkspaceId, activeWorkspace?.id ?? null);
+  const project = workspaces.find(workspace => workspace.id === projectId);
+  const openRooms = useCallback(() => {
+    setDrawer(false);
+    setSurface("rooms");
+  }, []);
+  const openStudio = useCallback((id: string | null) => {
+    setSceneProject(id ?? recall("socrates.studio.project"));
+    if (id) remember("socrates.studio.project", id);
+    setSurface("studio");
+    setDrawer(false);
+  }, []);
+  const changeWorkContext = useCallback((context: WorkContext) => {
+    if (context !== "rooms") setSceneProject(projectId);
+    setDrawer(false);
+    setSurface(context);
+  }, [projectId]);
+  const roomInProject = sessions.find(session => session.workspaceId === projectId && session.kind === "cowork" && !session.archived);
+  const [navigationError, setNavigationError] = useState("");
+  const {selectAgentSession} = useStorePick("selectAgentSession");
+  const selectContext = (context: WorkContext) => {
+    if (context !== "rooms" || currentSession?.workspaceId === projectId) return changeWorkContext(context);
+    if (roomInProject) {
+      void selectAgentSession(roomInProject.id).catch(cause => setNavigationError(String(cause)));
+      openRooms();
+    } else setCreating({presetWorkspaceId: projectId});
+  };
+  const narrow = viewportWidth < 980;
+  useEffect(() => {
+    if (!narrow) setDrawer(false);
+    if (!drawer) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && !settingsOpen) setDrawer(false);
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [drawer, narrow, settingsOpen]);
   const activeConversationId = currentSessionId ?? currentRoomId;
-  const defaultDockMode:WorkspaceDockMode=viewportWidth <= 980 ? "closed" : "overview";
+  const defaultDockMode:WorkspaceDockMode=narrow ? "closed" : "overview";
   const dockMode=activeConversationId ? dockModes[activeConversationId] ?? defaultDockMode : "closed";
   const setDockMode=(value:React.SetStateAction<WorkspaceDockMode>)=>{if(activeConversationId) setDockModes(current=>({...current,[activeConversationId]:typeof value === "function" ? value(current[activeConversationId] ?? defaultDockMode) : value}));};
-  const collapsed = config?.sidebar.collapsed ?? false;
+  const collapsed = narrow ? !drawer : config?.sidebar.collapsed ?? false;
   const windowState = useWindowChromeState();
   const chromeLayout = deriveWindowChromeLayout({
     sidebarHidden: collapsed,
@@ -1259,6 +1294,7 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
     platform: windowState.platform,
   });
   const toggleSidebar = () => {
+    if (narrow) return setDrawer(value => !value);
     if (!config) return;
     void updateConfig({ sidebar: { ...config.sidebar, collapsed: !collapsed } });
   };
@@ -1343,7 +1379,7 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
     window.addEventListener("resize", resize);
     return () => { cancelAnimationFrame(frame); window.removeEventListener("resize", resize); };
   }, []);
-  const sidebarMax = Math.min(480, Math.max(180, viewportWidth - 720));
+  const sidebarMax = narrow ? Math.min(340, viewportWidth - 48) : Math.min(480, Math.max(180, viewportWidth - 720));
   const effectiveSidebarWidth = clampPanelSize(sidebarWidth, 180, sidebarMax);
   const dockMax = Math.min(640, Math.max(300, viewportWidth - (collapsed ? 0 : effectiveSidebarWidth) - 420));
   const effectiveDockWidth = clampPanelSize(dockWidth, 300, dockMax);
@@ -1355,9 +1391,11 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
   };
 
   return (
-    <div className="flex h-[100dvh]" style={{ "--room-sidebar-width": `${effectiveSidebarWidth}px`, "--workspace-dock-width": `${effectiveDockWidth}px` } as React.CSSProperties}>
-      <RoomSidebar onCreate={setCreating} onOpenSettings={onOpenSettings} onCollab={setCollabSessionId} onNavigateRoom={openRooms} width={effectiveSidebarWidth} maxWidth={sidebarMax} onResize={setSidebarWidth} onCommit={commitSidebarWidth} />
-      {creating && <NewRoomDialog kind={mode} settingsOpen={settingsOpen} onOpenSettings={()=>onOpenSettings("providers")} onClose={() => setCreating(false)} presetWorkspaceId={creating.presetWorkspaceId} />}
+    <div className="workbench flex h-[100dvh]" data-window-mode={chrome.toolbarMode} style={{ "--room-sidebar-width": `${effectiveSidebarWidth}px`, "--workspace-dock-width": `${effectiveDockWidth}px` } as React.CSSProperties}>
+      {narrow && drawer && <button className="wb-shade" aria-label={t("sidebar_collapse")} onClick={()=>setDrawer(false)} />}
+      <RoomSidebar collapsed={collapsed} surface={workContext} projectId={projectId} onStudio={openStudio}
+        onContext={changeWorkContext} sceneNavigation={setSceneNavigation} onCreate={setCreating} onOpenSettings={onOpenSettings} onCollab={setCollabSessionId} onNavigateRoom={openRooms} width={effectiveSidebarWidth} maxWidth={sidebarMax} onResize={setSidebarWidth} onCommit={commitSidebarWidth} />
+      {creating && <NewRoomDialog kind={mode} onCreated={openRooms} settingsOpen={settingsOpen} onOpenSettings={()=>onOpenSettings("providers")} onClose={() => setCreating(false)} presetWorkspaceId={creating.presetWorkspaceId} />}
       {collabSessionId && (() => {
         const target = sessions.find((session) => session.id === collabSessionId);
         return target ? <CoworkRoomSettingsDialog session={target} onClose={() => setCollabSessionId(null)} /> : null;
@@ -1366,12 +1404,19 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
         ? <SessionMembersDialog session={currentSession} onClose={() => setShowMembers(false)} />
         : currentRoom ? <RoomMembersDialog roomId={currentRoom.id} memberIds={currentRoom.agentIds} onClose={() => setShowMembers(false)} /> : null)}
 
-      <div className={mode === "cowork" ? "work-main" : "contents"}>
-      {mode === "cowork" && <WorkContextBar onStudio={()=>showStudio(true)} context={workContext} project={project?.label} onChange={changeWorkContext}/>}
-      {mode==="cowork" && studio && handshake && <Studio hs={handshake} project={projectId} close={()=>showStudio(false)}/>}
-      {mode === "cowork" && workContext !== "rooms" && <WindowRoomToolbar title={project?.label ?? t("work_project")} sidebarHidden={chrome.sidebarHidden} toolbarMode={chrome.toolbarMode} collapseLabel={t("sidebar_collapse")} expandLabel={t("sidebar_expand")} onToggleSidebar={chrome.onToggleSidebar}/>}
+      {inStudio && handshake && <Studio key={projectId ?? "unbound"} hs={handshake} workspace={projectId ?? ""}
+        navigation={sceneNavigation} chrome={chrome} narrow={narrow} onNavigate={()=>setDrawer(false)}
+        onProject={openStudio} onNewRoom={()=>setCreating({presetWorkspaceId:projectId})} />}
+      <div className={mode === "cowork" ? "work-main" : "contents"} style={inStudio ? {display:"none"} : undefined}>
+      {!inStudio && !inRooms && <>
+        <WindowRoomToolbar title={t("work_tools")} sidebarHidden={chrome.sidebarHidden} toolbarMode={chrome.toolbarMode}
+          collapseLabel={t("sidebar_collapse")} expandLabel={t("sidebar_expand")} onToggleSidebar={chrome.onToggleSidebar}/>
+        <WorkContextBar context={workContext} project={project?.label} onChange={selectContext} />
+      </>}
+      {navigationError && <button role="alert" onClick={()=>setNavigationError("")}>{navigationError}</button>}
       {mode === "cowork" && workContext === "rooms" && currentSession?.workspaceId && <RoomWorkItemBanner key={currentSession.id} roomId={currentSession.id} workspaceId={currentSession.workspaceId} onOpen={()=>changeWorkContext("tasks")}/>}
-      <section className="pixel-room-content flex min-h-0 min-w-0 flex-1 flex-col" style={mode === "cowork" && workContext !== "rooms" ? {display:"none"} : undefined} inert={mode === "cowork" && workContext !== "rooms" ? true : undefined}>
+      <Activity mode={inRooms ? "visible" : "hidden"}>
+      <section className="pixel-room-content flex min-h-0 min-w-0 flex-1 flex-col">
         {currentSessionId ? ((commandExecutionKind ? commandExecutionKind === "team" : currentSession?.collaboration.strategy === "team") ? <MultiAgentSession key={currentSessionId} chrome={chrome} /> : <SingleAgentSession key={currentSessionId} chrome={chrome} />) : currentRoomId ? (
           <>
             <WindowRoomToolbar
@@ -1442,10 +1487,11 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
           </>
         )}
       </section>
-      {mode === "cowork" && <WorkProjectHub key={projectKey} workspaceId={projectId} context={workContext} onOpenRoom={openRooms} onChangeContext={changeWorkContext}/>}
+      </Activity>
+      {mode === "cowork" && <WorkProjectHub key={projectId} workspaceId={projectId} context={inStudio ? "rooms" : workContext} onOpenRoom={openRooms} onChangeContext={changeWorkContext}/>}
       </div>
-      {workContext === "rooms" && currentSession?.kind === "cowork" && dockMode !== "closed" && activeConversationId && (
-        viewportWidth <= 980 ? <DetailPanel open drawer title={t("workspace_overview")} closeLabel={t("close")} onClose={()=>setDockMode("closed")}>
+      {mode === "cowork" && inRooms && currentSession?.kind === "cowork" && dockMode !== "closed" && activeConversationId && (
+        narrow ? <DetailPanel open drawer title={t("workspace_overview")} closeLabel={t("close")} onClose={()=>setDockMode("closed")}>
           <div className="work-dock-drawer">        <WorkspaceDock
           key={activeConversationId}
           handshake={handshake}

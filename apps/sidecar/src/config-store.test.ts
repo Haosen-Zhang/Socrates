@@ -10,6 +10,24 @@ function tmpPath() {
 }
 
 describe("ConfigStore", () => {
+  it("persists workbench layout without touching a locked keychain", () => {
+    const path = tmpPath();
+    const locked = () => { throw new Error("locked"); };
+    const secrets: SecretStore = { get: locked, set: locked, delete: locked };
+    try {
+      const store = new ConfigStore(path, secrets);
+      const sidebar = { ...store.get().sidebar, collapsed: true, width: 292 };
+      store.update({ sidebar, theme: "dark" });
+      const restored = new ConfigStore(path, secrets).get();
+      expect(restored.sidebar).toEqual(sidebar);
+      expect(restored.theme).toBe("dark");
+      expect(() => store.update({ proxy: { ...restored.proxy, password: "fixture" } })).toThrow("locked");
+      expect(readFileSync(path, "utf8")).not.toContain("fixture");
+    } finally {
+      rmSync(path, { force: true });
+    }
+  });
+
   it("creates a default file when missing and round-trips updates", () => {
     const path = tmpPath();
     try {

@@ -7,7 +7,7 @@ export type RoomNavigation = {
   selected: Record<AppMode, string | null>;
 };
 export const initialRoomNavigation = (): RoomNavigation => ({
-  mode: "chat",
+  mode: "cowork",
   selected: { chat: null, cowork: null },
 });
 export function navigateRoom(
