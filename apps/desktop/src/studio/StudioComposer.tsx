@@ -1,4 +1,5 @@
-import { ArrowUp, Paperclip, Settings2 } from "lucide-react";
+import { Quota } from "./Quota";
+import { ArrowUp, Paperclip, Settings2, Wrench } from "lucide-react";
 import type { StudioBinding, StudioTurnMode } from "@socrates/core";
 import type { Handshake } from "../transport";
 import { Picture } from "./Art";
@@ -77,7 +78,15 @@ export function StudioComposer({
         </div>
         <textarea
           aria-label={t("主对话", "Main conversation")}
+          rows={2}
           readOnly={busy}
+          onPaste={(e) => {
+            const file = e.clipboardData.files[0];
+            if (id && file && !busy && !running) {
+              e.preventDefault();
+              attach(file);
+            }
+          }}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
@@ -99,6 +108,14 @@ export function StudioComposer({
               : t("描述要改动的画面与保持项…", "Describe what should change and what to preserve…")
           }
         />
+        {conversation && draft.workspaceTools && !running && (
+          <div className="st-tool-info">
+            {t(
+              "工具逐项审批 · 读取、查找、列出目录，macOS 还支持写入与验证命令",
+              "Ask before each action · Read, search and list files. Write and run checks on macOS.",
+            )}
+          </div>
+        )}
         <div className="st-row st-tools">
           {id && (
             <label
@@ -152,6 +169,21 @@ export function StudioComposer({
           >
             <Settings2 size={15} /> <span>{lead?.model ?? t("选择模型", "Choose model")}</span>
           </button>
+          <Quota {...{ hs, id, lead, t, running }} />
+          {conversation && (
+            <button
+              type="button"
+              className="st-tool-toggle"
+              aria-label={t("工作区工具", "Workspace tools")}
+              disabled={running || busy}
+              title={t("工作区工具 · 逐项审批", "Workspace tools · Ask before each action")}
+              aria-pressed={!!draft.workspaceTools}
+              onClick={() => update({ workspaceTools: !draft.workspaceTools })}
+            >
+              <Wrench size={15} />
+              <span>{t("工具", "Tools")}</span>
+            </button>
+          )}
           {!running && !conversation && (
             <select
               aria-label={t("返工上限", "Revision limit")}

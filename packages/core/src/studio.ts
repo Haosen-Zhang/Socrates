@@ -18,12 +18,28 @@ export function studioParticipants(mode: StudioTurnMode, pool: readonly StudioWo
 export type StudioRuntime = "codex" | "antigravity" | "native_ai_sdk";
 export type ExternalKind = Exclude<StudioRuntime, "native_ai_sdk">;
 export type Funding = "subscription" | "api" | "unknown";
+/** Informational snapshots only. Never use these as billing or execution authority. */
+export interface StudioQuotaWindow {
+  group: string;
+  model?: string;
+  minutes: number;
+  remaining: number;
+  resetsAt?: number;
+}
+export interface StudioQuota {
+  source: "codex" | "agy" | "headers";
+  checkedAt: number;
+  plan?: string;
+  windows: StudioQuotaWindow[];
+  unavailable?: "update" | "account" | "missing" | "failed";
+}
 export interface StudioModel {
   id: string;
   label: string;
   efforts: string[];
   vision: boolean;
   agentId?: string;
+  quota?: StudioQuota;
 }
 export interface StudioConnection {
   runtime: StudioRuntime;
@@ -162,7 +178,23 @@ export interface BoardEvent {
   usage?: { total?: number; cost?: number; currency?: string };
   private?: boolean;
 }
+export interface StudioToolStep {
+  id: string;
+  role: StudioRole;
+  label: string;
+  tool: "list" | "read" | "search" | "write" | "run";
+  input: Record<string, unknown>;
+  status: "pending" | "running" | "done" | "denied" | "failed" | "interrupted";
+  output?: string;
+  approvedAt?: string;
+  error?: string;
+  at: string;
+  finished?: string;
+}
+
 export interface StudioTask {
+  workspaceTools?: boolean;
+  toolSteps?: StudioToolStep[];
   concurrency?: number;
   pool?: StudioWorker[];
   lines?: WorkLine[];

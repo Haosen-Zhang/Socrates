@@ -29,16 +29,26 @@ import {
 
 import { assertPublishedEntry, boundedDiff, inspectEntry, mutationNames, persistEvidence, updateEvidence, readEvidence, readStableDescriptor, removeEvidence, removeVerifiedMutationEntry, sameIdentity, sha256, writeFully, type MutationOptions, type MutationRequest, type MutationRecovery } from "./mutation-evidence";
 
-const SECRET_SEGMENTS = new Set([".env", ".ssh", ".gnupg", ".aws", ".npmrc", ".pypirc"]);
-const SECRET_SUFFIXES = [".pem", ".key", ".p12", ".pfx"];
+// Share the same protected names across file tools, the sandbox preflight
+// scan and dynamic macOS rules. Keep the syntax compatible with Seatbelt.
+const secretNames = [
+  String.raw`\.env(\.[^/]*)?`,
+  String.raw`\.(ssh|gnupg|aws|npmrc|pypirc|codex|claude|gemini|config|netrc|git-credentials)`,
+  String.raw`credentials(\.json)?`,
+  String.raw`id_(rsa|ed25519|ecdsa)`,
+  String.raw`\.socrates-[^/]*`,
+  String.raw`[^/]*\.(pem|key|p12|pfx)`,
+];
 
+export function workspaceSecretSegmentPattern(allowGitMetadata: boolean): string {
+  const names = allowGitMetadata ? secretNames : [...secretNames, String.raw`\.git`];
+  // Seatbelt does not take JavaScript's case-insensitive flag.
+  return `(${names.join("|")})`.replace(/[a-z]/g, letter => `[${letter}${letter.toUpperCase()}]`);
+}
+
+const secretSegment = new RegExp(`^${workspaceSecretSegmentPattern(false)}$`);
 export function isSecretWorkspacePath(relativePath: string): boolean {
-  const normalized = relativePath.toLowerCase().replaceAll("\\", "/");
-  const segments = normalized.split("/");
-  return segments.some((segment) => SECRET_SEGMENTS.has(segment))
-    || SECRET_SUFFIXES.some((suffix) => normalized.endsWith(suffix))
-    || segments.includes(".git")
-    || segments.some((segment) => segment.startsWith(".socrates-"));
+  return relativePath.replaceAll("\\", "/").split("/").some(segment => secretSegment.test(segment));
 }
 
 export interface ResolvedWorkspacePath {

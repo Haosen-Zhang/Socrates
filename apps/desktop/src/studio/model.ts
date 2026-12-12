@@ -30,6 +30,7 @@ export const api =
       }),
     );
 export interface Draft {
+  workspaceTools?: boolean;
   text: string;
   mode: StudioMode;
   conversationMode?: StudioTurnMode;
@@ -72,6 +73,7 @@ export function messageBody(
   return {
     mode: draft.conversationMode ?? "direct",
     goal: draft.text,
+    workspaceTools: draft.workspaceTools ? ("ask" as const) : undefined,
     refs: draft.refs.map((r) => r.id),
     documents: draft.documents ?? [],
     expected,
@@ -94,6 +96,25 @@ export function modelName(role: StudioRole, t: Lang) {
 export function notice(reason: string, t: Lang) {
   const key = reason.replace(/^Error: /, "");
   const errors: Record<string, string> = {
+    studio_tool_expired: t("请求已结束或已处理。", "This request has expired or was already handled."),
+    studio_tool_invalid: t("工作区工具参数无效。", "Invalid workspace tool parameters."),
+    studio_tool_denied: t("工作区策略不允许此操作。", "Workspace policy blocked this action."),
+    studio_tool_declined: t("已拒绝请求，本轮结束。", "Request declined. This turn has ended."),
+    studio_tool_platform: t(
+      "此平台仅支持读取、列出和查找。写入与验证命令需要 macOS。",
+      "Read, list and search are available. Writes and verification commands require macOS.",
+    ),
+    studio_tool_sensitive: t("检测到敏感材料，已阻止发送。", "Sensitive content was blocked."),
+    studio_tool_too_large: t("文件或修改范围太大。", "File or change is too large."),
+    studio_tool_unavailable: t("找不到文件或工具不可用。", "File or tool unavailable."),
+    studio_tool_changed: t("文件版本已变化，请重新检查。", "The file changed. Review the current version."),
+    studio_tool_timeout: t("工作区操作超时。", "Workspace operation timed out."),
+    studio_tool_unresolved: t(
+      "上次操作未确认结束，请停止任务并检查工作区。命令保护最长保留 30 分钟。",
+      "An action may be incomplete. Stop and check your workspace. A command lock can last up to 30 minutes.",
+    ),
+    studio_tool_failed: t("工作区操作失败。", "Workspace operation failed."),
+    studio_tool_cancelled: t("已停止工作区操作。", "Workspace operation stopped."),
     studio_runtime_missing: t(
       "未找到客户端，请检查安装路径并重新检测。",
       "Client not found. Check its path and reconnect.",

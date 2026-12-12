@@ -169,6 +169,16 @@
 }
 .wb-section::-webkit-details-marker {display:none;}
 .wb-section > span {margin-right:auto;}
+.workbench .wb-room-toggle {
+  display:flex;align-items:center;gap:5px;flex:1;color:inherit;min-height:30px;
+}
+.workbench .wb-room-toggle:hover {color:var(--text);}
+.workbench .wb-room-history {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:14px 20px;background:var(--mid);border-top:1px solid var(--line);
+  color:var(--muted);font-size:.86rem;
+}
+.wb-room-history button {flex-shrink:0;}
 .wb-scene-links details {margin-bottom:8px;}
 .workbench .st-version {min-height:52px; padding:6px 10px;}
 .workbench .st-version span, .workbench .st-version small {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}

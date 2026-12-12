@@ -1,3 +1,4 @@
+import { canRunVariant } from "../work/nativeRoom";
 import { useArenaText, arenaStyles } from "./strings";
 import ArenaEvidenceActions from "./ArenaEvidenceActions";
 import { useStore } from "../store";
@@ -91,12 +92,9 @@ export default function ArenaPanel({
 		members: { id: string; label: string }[];
 		collaboration: RoomCollaborationSettings;
 		controlledAvailable: boolean;
-        squads:Array<import("@socrates/core").SquadTemplate & {arenaEligible:boolean}>;
 	} | null>(null);
-	const [selectedSquads,setSelectedSquads]=useState<string[]>([]);
 	const [primary, setPrimary] = useState(""),
-		[worker, setWorker] = useState(""),
-		[reviewer, setReviewer] = useState("");
+		[worker, setWorker] = useState("");
 	const [prompt, setPrompt] = useState(""),
 		[files, setFiles] = useState(""),
 		[target, setTarget] = useState("result.txt"),
@@ -127,16 +125,20 @@ export default function ArenaPanel({
 	useEffect(() => {
 		let stale = false;
 		setExperiments([]);
+		setTemplate(null);
+		setPreview(null);
+		setPrimary("");
+		setWorker("");
 		setCategory("");
-        setSelectedSquads([]);
 		setError("");
 		request<typeof template>(`/rooms/${roomId}/templates`)
 			.then((t) => {
 				if (stale || !t) return;
-				setTemplate(t);
-				setPrimary(t.members[0]?.id ?? "");
-				setWorker(t.members[1]?.id ?? "");
-				setReviewer(t.members[2]?.id ?? "");
+				const allowed = t.collaboration.assignment.callableAgentIds;
+				const members = t.members.filter(m => !allowed.length || allowed.includes(m.id));
+				setTemplate({...t, members});
+				setPrimary(members[0]?.id ?? "");
+				setWorker(members[1]?.id ?? "");
 			})
 			.catch((e) => !stale && setError(String(e)));
 		const poll = () =>
@@ -185,46 +187,32 @@ export default function ArenaPanel({
 		anchor.click();
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	};
-	const variants = (): ArenaVariant[] => selectedSquads.length ? template!.squads.filter(s=>selectedSquads.includes(s.id)).map(s=>({id:s.id,label:s.name,primaryAgentId:s.leaderAgentId,collaboration:template!.collaboration,squadId:s.id,squadRevision:s.revision})) :
-        ["A", "B", "C", "D"].map((id, index) => {
-			const collaboration = structuredClone(template!.collaboration);
-			collaboration.discussion.enabled = false;
-			collaboration.assignment.routing.mode = "manual";
-			collaboration.assignment.routing.lightweightAgentId = index
-				? worker
-				: primary;
-			collaboration.assignment.routing.complexAgentId = index
-				? worker
-				: primary;
-			collaboration.assignment.routing.criticalAgentId = index
-				? worker
-				: primary;
-			collaboration.assignment.coordinatorAgentId = primary;
-			collaboration.assignment.callableAgentIds = [
-				...new Set([primary, worker, ...(index === 3 ? [reviewer] : [])]),
-			];
-			collaboration.strategy = index < 2 ? "single" : "team";
-			collaboration.planConfirmation.reviewerAgentId =
-				index === 3 ? reviewer : null;
-			return {
-				id,
-				label: [
-					tr("主要成员直接执行"),
-					tr("对照成员直接执行"),
-					tr("规划 + 对照成员执行"),
-					tr("规划 + 执行 + 独立审核"),
-				][index]!,
-				primaryAgentId: index ? worker : primary,
-				collaboration,
-			};
+	const variants = (): ArenaVariant[] => ["A", "B"].map((id, index) => {
+		const collaboration = structuredClone(template!.collaboration);
+		const chosen = index ? worker : primary;
+		collaboration.discussion.enabled = false;
+		collaboration.strategy = "single";
+		collaboration.planConfirmation = {mode:"user", reviewerAgentId:null};
+		collaboration.assignment.coordinatorAgentId = chosen;
+		collaboration.assignment.callableAgentIds = [chosen];
+		collaboration.discussion.speakerOrder = [chosen];
+		collaboration.discussion.summaryAgentId = chosen;
+		Object.assign(collaboration.assignment.routing, {
+			mode: "manual", lightweightAgentId: chosen, complexAgentId: chosen,
+			criticalAgentId: chosen, fallbackAgentIds: [],
 		});
+		return {
+			id, label: index ? tr("对照成员直接执行") : tr("主要成员直接执行"),
+			primaryAgentId: chosen, collaboration,
+		};
+	});
 	return (
 		<section aria-label="Arena" className="arena-panel space-y-3 p-4">
 			<style>{arenaStyles}</style>
 			<h2 className="text-lg font-bold">{tr("策略实验 Arena")}</h2>
 			<p>
 				{tr(
-					"相同任务、相同起始文件，四组独立工作区。结果只表示本次样本，不自动修改项目或策略。",
+					"相同任务、相同起始文件，两组独立工作区。结果只表示本次样本，不自动修改项目或策略。",
 				)}
 			</p>
 			{error && <p role="alert">{tr(error)}</p>}
@@ -233,7 +221,6 @@ export default function ArenaPanel({
 			</p>
 			<details>
 				<summary>{tr("新建实验")}</summary>
-                <fieldset className="space-y-2"><legend>{tr("Squad 模板候选（可选）")}</legend>{template?.squads.map(s=><label key={s.id} className="flex gap-2"><input type="checkbox" checked={selectedSquads.includes(s.id)} disabled={busy||!s.arenaEligible||!selectedSquads.includes(s.id)&&selectedSquads.length>=5} onChange={e=>{setSelectedSquads(e.target.checked?[...selectedSquads,s.id]:selectedSquads.filter(id=>id!==s.id));setPreview(null);}}/>{s.name} · v{s.revision}{!s.arenaEligible?` · ${tr("请先在来源房间授权所有成员")}`:""}</label>)}<p>{tr("选择模板时使用冻结 Leader、成员、指令和策略；每个 trial 复制到独立工作区，不并行修改当前项目。")}</p></fieldset>
 				<div className="space-y-2">
 					<p>
 						{tr(
@@ -244,7 +231,6 @@ export default function ArenaPanel({
 						[
 							[tr("主要成员"), primary, setPrimary],
 							[tr("对照成员"), worker, setWorker],
-							[tr("独立审核成员"), reviewer, setReviewer],
 						] as const
 					).map(([label, value, setter]) => (
 						<label key={label}>
@@ -253,7 +239,7 @@ export default function ArenaPanel({
 								className="pixel-input p-2"
 								aria-label={label}
 								value={value}
-								onChange={(e) => setter(e.target.value)}
+								onChange={(e) => {setter(e.target.value);setPreview(null);}}
 							>
 								<option value="">{tr("选择成员")}</option>
 								{template?.members.map((m) => (
@@ -338,7 +324,7 @@ export default function ArenaPanel({
 							busy ||
 							!ack ||
 							!prompt ||
-							(!selectedSquads.length && (!primary || !worker || !reviewer || reviewer === worker)) ||
+							(!template || !primary || !worker || primary === worker) ||
 							(!template?.controlledAvailable && !live)
 						}
 						onClick={() =>
@@ -520,7 +506,8 @@ export default function ArenaPanel({
 						<button
 							className="pixel-button px-3 py-2"
 							disabled={
-								busy || e.status === "completed" || e.status === "cancelled"
+								busy || e.status === "completed" || e.status === "cancelled" ||
+								!e.definition.variants.every(canRunVariant)
 							}
 							onClick={() =>
 								void action(() => request(`/experiments/${e.id}/start`, {}))

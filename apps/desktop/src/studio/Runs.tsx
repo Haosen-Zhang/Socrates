@@ -9,6 +9,7 @@ import type {
   BoardEvent,
 } from "@socrates/core";
 import { modelName, notice } from "./model";
+import { QuotaPanel } from "./Quota";
 import type { Lang, Level, Request, View } from "./model";
 export const active = (task?: StudioTask) =>
   !!task && ["approval", "running", "quota", "paused", "interrupted"].includes(task.status);
@@ -208,6 +209,12 @@ export function Connections({
           </p>
         ))}
       {error && <p role="alert">{notice(error, t)}</p>}
+      {info
+        .filter((c) => c.status === "ready")
+        .map(
+          (c) =>
+            c.runtime !== "native_ai_sdk" && <QuotaPanel key={c.runtime} runtime={c.runtime} {...{ id, request, t }} />,
+        )}
     </div>
   );
 }

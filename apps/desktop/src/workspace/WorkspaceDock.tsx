@@ -1,7 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import "@git-diff-view/react/styles/diff-view-pure.css";
+import { PatchView } from "./PatchView";
 import type { WorkspaceBrowserEntry, WorkspaceFilePreview, WorkspaceGitDiff, WorkspaceGitStatus } from "@socrates/core";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import PixelIcon from "../PixelIcon";
 import { useT } from "../store";
 import { workspaceInspectionClient } from "./workspaceInspectionClient";
@@ -11,7 +11,6 @@ import WorkspaceDockTabs from "./WorkspaceDockTabs";
 import PanelResizeHandle from "../layout/PanelResizeHandle";
 
 type TreeRow = WorkspaceBrowserEntry & { depth: number };
-const LazyDiffView = lazy(() => import("@git-diff-view/react").then((module) => ({ default: module.DiffView })));
 
 function workspaceError(cause: unknown) {
   return cause instanceof Error ? cause.message : String(cause);
@@ -26,11 +25,6 @@ function flattenTree(children: Map<string, WorkspaceBrowserEntry[]>, expanded: S
   return rows;
 }
 
-function patchHunks(patch: string): string[] {
-  const first = patch.search(/^@@ /mu);
-  if (first < 0) return [];
-  return patch.slice(first).split(/(?=^@@ )/mu).filter(Boolean);
-}
 
 export default function WorkspaceDock({ handshake, workspaceId, mode, overview, onSelect, onClose, resize }: {
   handshake: Handshake | null;
@@ -117,7 +111,6 @@ export default function WorkspaceDock({ handshake, workspaceId, mode, overview, 
     catch (cause) { setError(workspaceError(cause)); }
     finally { setLoading(false); }
   };
-  const hunks = diff ? patchHunks(diff.patch) : [];
 
   const label = mode === "overview" ? t("workspace_overview") : mode === "files" ? t("workspace_files") : t("workspace_changes");
   return <aside className="pixel-workspace-dock" aria-label={label}>
@@ -141,7 +134,7 @@ export default function WorkspaceDock({ handshake, workspaceId, mode, overview, 
       {status?.state === "not_git" ? <div className="pixel-workspace-dock__empty">{t("workspace_not_git")}</div> : <div className="pixel-workspace-diff-list">{status?.files.map((file) => <button key={file.relativePath} type="button" className={selectedDiff === file.relativePath ? "is-selected" : ""} onClick={() => setSelectedDiff(file.relativePath)}><span>{file.status[0]?.toUpperCase()}</span>{file.relativePath}</button>)}</div>}
       {status?.state === "ready" && status.files.length === 0 && !loading && <div className="pixel-workspace-dock__empty">{t("workspace_no_changes")}</div>}
       {status?.truncated && <p className="pixel-workspace-dock__notice">{t("workspace_truncated")}</p>}
-      <div className="pixel-workspace-diff-view">{diff?.binary ? <div className="pixel-workspace-dock__empty">{t("workspace_binary_diff")}</div> : diff && hunks.length > 0 ? <Suspense fallback={<div className="pixel-workspace-dock__empty">{t("loading")}</div>}><LazyDiffView data={{ oldFile: { fileName: diff.relativePath }, newFile: { fileName: diff.relativePath }, hunks }} diffViewMode={4} diffViewTheme={document.documentElement.dataset.theme === "dark" ? "dark" : "light"} diffViewWrap diffViewHighlight={false} /></Suspense> : null}{diff?.truncated && <p>{t("workspace_truncated")}</p>}</div>
+      <div className="pixel-workspace-diff-view">{diff?.binary ? <div className="pixel-workspace-dock__empty">{t("workspace_binary_diff")}</div> : diff ? <PatchView path={diff.relativePath} patch={diff.patch} fallback={<div className="pixel-workspace-dock__empty">{t("loading")}</div>} /> : null}{diff?.truncated && <p>{t("workspace_truncated")}</p>}</div>
     </>}
   </aside>;
 }

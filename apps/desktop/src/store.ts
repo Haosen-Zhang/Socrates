@@ -254,7 +254,6 @@ export type Store = {
   multiStreamText: string;
   loadMultiTasks: (sessionId?: string) => Promise<void>;
   loadMultiTask: (id: string, sessionId?: string) => Promise<void>;
-  sendMultiTask: (prompt: string) => Promise<void>;
   decideMultiPlan: (input: { decision: "approve_exact_plan" | "request_replan" | "reject" | "edit_and_approve"; reason?: string; content?: MultiPlan["content"] }) => Promise<void>;
   decideMultiApproval: (requestId: string, decision: ApprovalDecision) => Promise<void>;
   cancelMultiTask: () => Promise<void>;
@@ -1238,7 +1237,6 @@ export const useStore = create<Store>((set, get) => {
       });
       await refreshMessages(sessionId,generation);
     },
-    sendMultiTask: async (prompt) => { await get().sendRoomCommand(prompt,[],"execute"); },
     decideMultiPlan: async (input) => {
       const task = get().currentMultiTask;
       if (!task?.plan) throw new Error("plan_not_ready");
@@ -1481,6 +1479,7 @@ export const useStore = create<Store>((set, get) => {
           title,
           kind: payload.kind,
           mode: payload.mode,
+          nativeDirect: payload.kind === "cowork" ? true : undefined,
           workspaceSelection: payload.workspaceSelection,
           primaryAgentId: payload.primaryAgentId,
           agents: agents.map((agent) => ({ agentId: agent!.id, snapshot: agent, executionEligible: true })),

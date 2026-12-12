@@ -13,6 +13,33 @@ const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })));
 
 describe("session routes", () => {
+  it("Native rooms keep the member pool and provider restrictions without reviving a saved team strategy", async () => {
+    const db = openDb(":memory:");
+    const root = `${tmpdir()}/socrates-native-${crypto.randomUUID()}`;
+    roots.push(root);
+    const defaults = structuredClone(DEFAULT_COLLABORATION_SETTINGS);
+    defaults.strategy = "team";
+    defaults.discussion.enabled = true;
+    defaults.assignment.routing.allowedProviderIds = ["approved"];
+    const app = sessionRoutes(new SessionStore(db), new EventStore(db), undefined, new WorkspaceManager(db, root), () => defaults);
+    const create = (nativeDirect: unknown) => app.request("/", { method: "POST", body: JSON.stringify({
+      title: "Native", kind: "cowork", mode: "multi_agent", nativeDirect, primaryAgentId: "b",
+      agents: [{agentId: "a"}, {agentId: "b"}], workspaceSelection: {kind: "managed"},
+    }) });
+    try {
+      expect((await create("team")).status).toBe(400);
+      const res = await create(true);
+      expect(res.status).toBe(201);
+      const session = await res.json();
+      expect(session.collaboration).toMatchObject({
+        strategy: "single", discussion: {enabled: false}, assignment: {callableAgentIds: ["a", "b"], routing: { allowedProviderIds: ["approved"] }},
+      });
+      expect(session.primaryAgentId).toBe("b");
+      expect(defaults.strategy).toBe("team");
+      expect(defaults.discussion.enabled).toBe(true);
+    } finally { db.close(); }
+  });
+
   it("copies global defaults, keeps room edits isolated, restores, and gates unavailable strategies", async () => {
     const db = openDb(":memory:");
     const managedRoot = `${tmpdir()}/socrates-session-defaults-${crypto.randomUUID()}`;

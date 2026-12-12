@@ -1,7 +1,7 @@
 import { Settings2, SlidersHorizontal } from "lucide-react";
 import { ChatMemoryBinding } from "./project-memory/ChatMemoryBinding";
 import { useEffect, useRef, useState } from "react";
-import type { ConversationSession, SquadTemplate, WorkInteraction, WorkInteractionInput } from "@socrates/core";
+import type { ConversationSession, WorkInteraction, WorkInteractionInput } from "@socrates/core";
 import { useStorePick } from "./selectors";
 import { useStore, useT } from "./store";
 import {
@@ -20,7 +20,7 @@ import ResizableComposer from "./composer/ResizableComposer";
 import AttachmentTray from "./attachments/AttachmentTray";
 import ComposerCostControls from "./cost/ComposerCostControls";
 import VerificationControls from "./verification/VerificationControls";
-import RoutingPresetControls from "./routing/RoutingPresetControls";
+import { canAddressRoom } from "./work/nativeRoom";
 import { quoteBinding, submittedCostOptions, type BoundCostOptions } from "./cost/ui-state";
 
 /** Mentions are created only by explicit menu selection; plain @ text is inert. */
@@ -77,28 +77,17 @@ export default function RoomComposer({
   const [expanded, setExpanded] = useState(false);
   const [action,setAction]=useState<WorkInteractionInput['action']>('message');
   const [delivery,setDelivery]=useState<NonNullable<WorkInteractionInput['delivery']>>('queue');
-  const [submitting,setSubmitting]=useState(false),[squads,setSquads]=useState<SquadTemplate[]>([]),[interactionRevision,setInteractionRevision]=useState(0);
+  const [submitting,setSubmitting]=useState(false),[interactionRevision,setInteractionRevision]=useState(0);
   const interactionRequest=useRef<PendingInteraction|null>(null);
   const interactionPath=`/room-commands/rooms/${encodeURIComponent(session.id)}/interactions`;
-  useEffect(()=>{
-    if(!work||!handshake||!session.workspaceId)return;
-    const c=new AbortController();
-    void sidecarFetch(handshake,`/squads?${new URLSearchParams({workspaceId:session.workspaceId})}`,{signal:c.signal}).then(requireOk<SquadTemplate[]>).then(rows=>{if(!c.signal.aborted)setSquads(rows.filter(s=>!s.archived));}).catch(e=>{if(!c.signal.aborted)setError(String(e));});
-    return()=>c.abort();
-  },[work,handshake,session.workspaceId]);
   const waitingStatus = work && adaptiveStatus && ["awaiting_approval", "awaiting_plan", "awaiting_verification", "paused_budget", "interrupted"].includes(adaptiveStatus) ? adaptiveStatus : null;
-  const behavior =
-    session.collaboration.strategy === "team"
-      ? "team"
-      : session.collaboration.discussion.enabled
-        ? "discuss"
-        : work
-          ? "execute"
-          : "respond";
-  const interactionInput:WorkInteractionInput={clientRequestId:'preview',action,content:draft.trim(),mentions:retainSelectedMentions(draft.trim(),selected).map(item=>item.mention),intent:behavior==='team'?'execute':behavior,delivery,
+  const behavior = work ? "execute" : session.collaboration.discussion.enabled ? "discuss" : "respond";
+  const addressed = retainSelectedMentions(draft.trim(),selected).map(item=>item.mention);
+  const canAddress = canAddressRoom(session, addressed);
+  const interactionInput:WorkInteractionInput={clientRequestId:'preview',action,content:draft.trim(),mentions:addressed,intent:behavior,delivery,
     attachmentIds:action==='message'?draftAttachments.map(item=>item.id):[],workspaceRefIds:action==='message'?draftWorkspaceRefs.map(item=>item.id):[],
     ...(behavior!=='discuss'&&verificationPlanId?{verificationPlanId}:{}),...(routingCandidateId?{routingCandidateId}:{})};
-  const {preview:triggerPreview,error:triggerError}=useTriggerPreview(handshake,interactionPath,work&&draft.trim()?interactionInput:null);
+  const {preview:triggerPreview,error:triggerError}=useTriggerPreview(handshake,interactionPath,work&&canAddress&&draft.trim()?interactionInput:null);
   const routeInputIdentity = JSON.stringify([session.id, session.collaboration, draft, selected, verificationPlanId, draftAttachments.map(item => item.id), draftWorkspaceRefs.map(item => item.id)]);
   useEffect(() => { setRoutingCandidateId(undefined); }, [routeInputIdentity]);
   useEffect(() => {
@@ -129,15 +118,13 @@ export default function RoomComposer({
     ]);
   };
   const submit = async () => {
-    if (submitting || (!work && running) || !draft.trim() || (work && !triggerPreview?.canSubmit)) return;
+    if (!canAddress || submitting || (!work && running) || !draft.trim() || (work && !triggerPreview?.canSubmit)) return;
     const prompt = draft.trim();
-    const mentions = retainSelectedMentions(prompt, selected).map(
-      (item) => item.mention,
-    );
+    const mentions = addressed;
     let costOptions;
     try {
       costOptions = cost && (!work || action==='message') ? submittedCostOptions(cost, quoteBinding({ roomId: session.id, content: prompt, mentions,
-        intent: behavior === "team" ? "execute" : behavior,
+        intent: behavior,
         attachmentIds: draftAttachments.map(item => item.id), workspaceRefIds: draftWorkspaceRefs.map(item => item.id),
         ...(work && behavior !== "discuss" && verificationPlanId ? { verificationPlanId } : {}), ...(routingCandidateId ? { routingCandidateId } : {}),
         ...(cost.options.maxOutputTokens !== undefined ? { maxOutputTokens: cost.options.maxOutputTokens } : {}), ...(cost.options.budget ? { budget: cost.options.budget } : {}),
@@ -159,7 +146,7 @@ export default function RoomComposer({
       }catch(cause){setError(cause instanceof Error?cause.message:String(cause));}
       finally{setSubmitting(false);}
     }else{
-      ok=await sendRoomCommand(prompt,mentions,behavior==='team'?'execute':behavior,undefined,session.id,costOptions,behavior!=='discuss'?verificationPlanId:undefined,behavior!=='discuss'?routingCandidateId:undefined);
+      ok=await sendRoomCommand(prompt,mentions,behavior,undefined,session.id,costOptions,behavior!=='discuss'?verificationPlanId:undefined,behavior!=='discuss'?routingCandidateId:undefined);
     }
     if (!ok) {
       if (!(useStore.getState().composerDrafts[session.id] ?? "")) {
@@ -169,13 +156,14 @@ export default function RoomComposer({
     }
   };
   const changeBehavior = async (value: string) => {
+    if (work) return;
     setError(null);
     const ids = session.agents.map((member) => member.agentId);
     const config = session.collaboration;
     try {
       await updateCollaboration(session.id, {
         ...config,
-        strategy: value === "team" ? "team" : "single",
+        strategy: "single",
         assignment: {
           ...config.assignment,
           coordinatorAgentId:
@@ -252,7 +240,8 @@ export default function RoomComposer({
                 type="button"
                 role="option"
                 aria-selected={false}
-                key={member.agentId} disabled={Boolean(member.unavailableReason)}
+                key={member.agentId}
+                disabled={Boolean(member.unavailableReason) || !canAddressRoom(session, [...addressed, { type:"agent", agentId:member.agentId }])}
                 className="block w-full px-2 py-1 text-left text-xs hover:bg-neutral-100"
                 onClick={() =>
                   choose({
@@ -265,8 +254,7 @@ export default function RoomComposer({
                 {member.unavailableReason ? t(member.unavailableReason) : String(member.snapshot.role ?? member.snapshot.modelId ?? "")}
               </button>
             ))}
-          {work&&squads.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).map(squad=><button type="button" role="option" aria-selected={false} key={squad.id} className="block w-full px-2 py-1 text-left text-xs hover:bg-neutral-100" onClick={()=>choose({label:`@${squad.name}`,mention:{type:'squad',squadId:squad.id}})}>@{squad.name} · Squad / Leader</button>)}
-          {session.agents.length > 1 && (
+          {!work && session.agents.length > 1 && (
             <button
               type="button"
               role="option"
@@ -325,12 +313,12 @@ export default function RoomComposer({
         <label>{tr('消息操作','Message action')} <select className="pixel-input px-2 py-1" value={action} disabled={submitting} onChange={event=>setAction(event.target.value as typeof action)}><option value="message">{tr('发送指示','Send instruction')}</option><option value="note">{tr('仅备注，不触发','Note only, no trigger')}</option><option value="request_human_review">{tr('请求人工审核','Request human review')}</option></select></label>
         {action==='message'&&<label>{tr('交付方式','Delivery')} <select className="pixel-input px-2 py-1" value={delivery} disabled={submitting} onChange={event=>setDelivery(event.target.value as typeof delivery)}><option value="queue">{tr('排队到下一轮','Queue for the next round')}</option><option value="stop_restart">{tr('停止并重新执行','Stop and restart')}</option><option disabled value="in_run">{tr('当前运行插入不可用','In-run insertion unavailable')}</option></select></label>}
       </div>}
-      {(!work||action==='message')&&<ComposerCostControls expanded={expanded} session={session} content={draft} mentions={retainSelectedMentions(draft.trim(), selected).map(item => item.mention)}
-        intent={behavior === "team" ? "execute" : behavior} attachmentIds={draftAttachments.map(item => item.id)} workspaceRefIds={draftWorkspaceRefs.map(item => item.id)} disabled={submitting} onChange={setCost}
+      {!canAddress && <p role="alert">{t("native_one_member")}</p>}
+      {canAddress&&(!work||action==='message')&&<ComposerCostControls expanded={expanded} session={session} content={draft} mentions={retainSelectedMentions(draft.trim(), selected).map(item => item.mention)}
+        intent={behavior} attachmentIds={draftAttachments.map(item => item.id)} workspaceRefIds={draftWorkspaceRefs.map(item => item.id)} disabled={submitting} onChange={setCost}
         verificationPlanId={work && behavior !== "discuss" ? verificationPlanId : undefined} routingCandidateId={routingCandidateId} onCandidateChange={setRoutingCandidateId}
-        leading={work && behavior !== "discuss" ? <RoutingPresetControls key={session.id} session={session} disabled={running} /> : undefined}
         trailing={work && behavior !== "discuss" ? <VerificationControls roomId={session.id} disabled={running} onPlanChange={setVerificationPlanId} /> : undefined} />}
-      {work && !!draft.trim() && <WillTrigger preview={triggerPreview} error={triggerError} loading={!!draft.trim()} en={en}/>}
+      {work && canAddress && !!draft.trim() && <WillTrigger preview={triggerPreview} error={triggerError} loading={!!draft.trim()} en={en}/>}
       {work&&handshake&&<InteractionHistory path={interactionPath} handshake={handshake} en={en} roomId={session.id} revision={interactionRevision}/>}
       </div>
       <ResizableComposer label={t("composer_resize")}>
@@ -370,26 +358,21 @@ export default function RoomComposer({
         />
         <div className="wb-composer-tools">
           {work && action==='message' && <AttachmentTray />}
-        <select
+        {!work && <select
           aria-label={t("response_mode")}
           className="pixel-input px-2 py-1 text-xs"
           value={behavior}
           disabled={running}
           onChange={(event) => void changeBehavior(event.target.value)}
         >
-          <option value={work ? "execute" : "respond"}>
-            {t(work ? "direct_work" : "direct_response")}
+          <option value="respond">
+            {t("direct_response")}
           </option>
           <option value="discuss" disabled={session.agents.length < 2}>
             {t("team_discussion")}
           </option>
-          {work && (
-            <option value="team" disabled={session.agents.length < 2}>
-              {t("team_collaboration")}
-            </option>
-          )}
-        </select>
-        {(selected.some((item) => item.mention.type === "all") ||
+        </select>}
+        {!work && (selected.some((item) => item.mention.type === "all") ||
           selected.filter((item) => item.mention.type === "agent").length >
             1) && <span className="pixel-chip">{t("team_discussion")}</span>}
           <span className="wb-default-member" title={t("default_member")}>
@@ -401,7 +384,7 @@ export default function RoomComposer({
         <button
           className="pixel-send shrink-0"
           type="submit"
-          disabled={submitting || (!work&&running) || !draft.trim() || (work&&!triggerPreview?.canSubmit)}
+          disabled={!canAddress || submitting || (!work&&running) || !draft.trim() || (work&&!triggerPreview?.canSubmit)}
           aria-label={t("send")}
         >
           <PixelIcon name="send" size={18} />

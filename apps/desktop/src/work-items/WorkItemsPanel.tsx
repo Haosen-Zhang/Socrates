@@ -22,7 +22,7 @@ function runIdentity(value:unknown):string {
   const s=owner.snapshot;
   return [s?.name??s?.nickname??s?.displayName??owner.ownerId??owner.ownerKind,s?.revision?`v${s.revision}`:null,s?.leaderAgentId?`Leader: ${s.leaderAgentId}`:null].filter(Boolean).join(" · ");
 }
-export default function WorkItemsPanel({workspaceId,handshake,onOpenRoom,onHistory,initialSquad,onConsumeSquad}:{workspaceId:string;handshake:Handshake;onOpenRoom:()=>void;onHistory:()=>void;initialSquad:string|null;onConsumeSquad:()=>void}) {
+export default function WorkItemsPanel({workspaceId,handshake,onOpenRoom,onHistory}:{workspaceId:string;handshake:Handshake;onOpenRoom:()=>void;onHistory:()=>void}) {
   const {agents,providers,sessions,workspaces,loadSessions,selectAgentSession,lang}=useStorePick("agents","providers","sessions","workspaces","loadSessions","selectAgentSession","lang");
   const tr=(zh:string,en:string)=>lang==="en"?en:zh;
   const [rows,setRows]=useState<WorkItemSummary[]>([]),[squads,setSquads]=useState<SquadTemplate[]>([]),[detail,setDetail]=useState<ItemDetail|null>(null);
@@ -33,7 +33,6 @@ export default function WorkItemsPanel({workspaceId,handshake,onOpenRoom,onHisto
   const [verificationPlanId,setVerificationPlanId]=useState<string|undefined>();
   const requestId=useRef(crypto.randomUUID()),locked=useRef(false);
   const request=<T,>(path:string,body?:unknown,method="POST")=>sidecarFetch(handshake,`/work-items${path}`,body===undefined?undefined:{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(requireOk<T>);
-  useEffect(()=>{if(initialSquad){setCreating(true);setOwner(`squad:${initialSquad}`);onConsumeSquad();}},[initialSquad,onConsumeSquad]);
   useEffect(()=>{
     const c=new AbortController();let timer:ReturnType<typeof setTimeout>;
     const load=async()=>{try{const [items,teams,current]=await Promise.all([
@@ -44,16 +43,16 @@ export default function WorkItemsPanel({workspaceId,handshake,onOpenRoom,onHisto
     void load();return()=>{c.abort();clearTimeout(timer);};
   },[workspaceId,handshake,selected,refresh]);
   const act=async(operation:()=>Promise<void>)=>{if(locked.current)return;locked.current=true;setBusy(true);setError("");try{await operation();setRefresh(v=>v+1);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{locked.current=false;setBusy(false);}};
-  const actors=[{id:"user",label:tr("本机用户（我）","Me (local user)"),description:tr("只负责与审核，不调用模型","Own and review; no model execution")},...agents.map(a=>({id:`agent:${a.id}`,label:a.nickname,description:`${providers.find(p=>p.id===a.providerId)?.name??a.providerId} · ${a.modelId}`,avatar:<AgentAvatar src={a.avatar} label={a.nickname} size={24} lively={false}/> })),...squads.filter(s=>!s.archived).map(s=>({id:`squad:${s.id}`,label:`Squad · ${s.name}`,description:`Leader: ${agents.find(a=>a.id===s.leaderAgentId)?.nickname??s.leaderAgentId} · v${s.revision}`}))];
+  const actors=[{id:"user",label:tr("本机用户（我）","Me (local user)"),description:tr("只负责与审核，不调用模型","Own and review; no model execution")},...agents.map(a=>({id:`agent:${a.id}`,label:a.nickname,description:`${providers.find(p=>p.id===a.providerId)?.name??a.providerId} · ${a.modelId}`,avatar:<AgentAvatar src={a.avatar} label={a.nickname} size={24} lively={false}/> }))];
   const name=(item:Pick<WorkItem,"ownerKind"|"ownerId">)=>actors.find(a=>a.id===ownerValue(item))?.label??(item.ownerKind==="squad"?squads.find(s=>s.id===item.ownerId)?.name:item.ownerId)??"—";
   const label=(state:string)=>({backlog:tr("待办","Backlog"),todo:tr("待开始","To Do"),in_progress:tr("进行中","In Progress"),in_review:tr("待审核","In Review"),done:tr("已完成","Done")}[state]??state);
   const openRoom=async(id:string)=>{await loadSessions();await selectAgentSession(id);setSelected("");onOpenRoom();};
   const item=detail?.id===selected?detail:null;
-  const editOwner=()=>{if(item){setOwner(ownerValue(item));setAssigning(true);setPreview(null);setVerificationPlanId(undefined);setDisposition("keep_current");setError("");requestId.current=crypto.randomUUID();}};
+  const editOwner=()=>{if(item){setOwner(item.ownerKind==="squad"?"user":ownerValue(item));setAssigning(true);setPreview(null);setVerificationPlanId(undefined);setDisposition("keep_current");setError("");requestId.current=crypto.randomUUID();}};
   const visible=rows.filter(r=>(filter==="all"||r.workflow===filter)&&`${r.title} ${r.objective} ${name(r)}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const busyRun=item?.workflow==='in_progress';
-  const proposed=ownerFields(owner),squad=proposed.ownerKind==="squad"?squads.find(s=>s.id===proposed.ownerId):null;
-  const targetId=proposed.ownerKind==="agent"?proposed.ownerId:squad?.leaderAgentId;
+  const proposed=ownerFields(owner);
+  const targetId=proposed.ownerKind==="agent"?proposed.ownerId:null;
   return <div className="work-project-hub" data-work-items><ObjectPage title={tr("工作事项","Work items")} description={tr("长期目标、负责人和审核状态，与每次执行分别保留。","Goals, owners and review remain separate from each execution.")} actions={<div className="squad-actions"><button className="pixel-button px-3 py-2" onClick={()=>{setCreating(true);setOwner("user");setError("");}}>{tr("新建任务","New task")}</button><button className="pixel-button px-3 py-2" onClick={onHistory}>{tr("历史执行","Execution history")}</button></div>}>
     <CostScopePanel handshake={handshake} scope={{workspaceId}}/><div className="work-task-filters"><input type="search" className="pixel-input px-3 py-2" aria-label={tr("搜索任务","Search tasks")} value={query} onChange={e=>setQuery(e.target.value)}/><select className="pixel-input" aria-label={tr("任务状态","Task status")} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">{tr("全部状态","All statuses")}</option>{['backlog','todo','in_progress','in_review','done'].map(s=><option key={s} value={s}>{label(s)}</option>)}</select></div>
     {error&&<ErrorNotice message={error}/>} {!visible.length&&<EmptyState title={tr("暂无工作事项","No work items")}/>}
@@ -66,7 +65,7 @@ export default function WorkItemsPanel({workspaceId,handshake,onOpenRoom,onHisto
       {item.workflow==="in_review"&&<><p>{tr("执行完成不等于通过验收，请核对产物后决定。","Execution completion is not acceptance. Check the artifacts before deciding.")}</p><button className="pixel-button px-3 py-2" disabled={busy} onClick={()=>void act(async()=>{setDetail(await request<ItemDetail>(`/${item.id}/review`,{expectedRevision:item.revision,decision:"accept"}));})}>{tr("审核通过并完成","Accept and mark Done")}</button><button className="pixel-button px-3 py-2" disabled={busy} onClick={()=>void act(async()=>{setDetail(await request<ItemDetail>(`/${item.id}/review`,{expectedRevision:item.revision,decision:"request_changes"}));})}>{tr("要求修改","Request changes")}</button></>}
       {item.roomId&&<button className="pixel-button px-3 py-2" onClick={()=>void act(()=>openRoom(item.roomId!))}>{tr("打开来源房间","Open source room")}{item.sourceMessageId?` · ${tr("消息","message")}`:""}</button>}
       <CostScopePanel handshake={handshake} scope={{workItemId:item.id}}/><p>{tr("Agent 自报完成、执行结束、验证通过和人工审核分别记录。","Agent-reported completion, run completion, verification and human acceptance are separate facts.")}</p>
-      <WorkItemDiscussion key={item.id} item={item} squads={squads} handshake={handshake} onOpenRoom={id=>void act(()=>openRoom(id))}/>
+      <WorkItemDiscussion key={item.id+item.ownerKind} item={item} handshake={handshake} onOpenRoom={id=>void act(()=>openRoom(id))}/>
       <h3>{tr("对话消息","Conversation")}</h3>{item.messages?.map(m=><p className="work-task-objective" key={m.id}>{m.content}</p>)}
       <h3>{tr("工作包","Work packages")}</h3>{item.workPackages?.map(p=><article key={p.id}><strong>{p.title}</strong> · {p.state}<ul>{p.acceptanceCriteria?.map((c,i)=><li key={i}>{c}</li>)}</ul><CostScopePanel handshake={handshake} scope={{workPackageId:p.id}}/>{p.verificationTarget&&<VerificationPanel {...p.verificationTarget}/>}</article>)}
       <h3>{tr("产物","Artifacts")}</h3>{item.artifacts?.map((a,i)=><p key={i}>{a.path||`${tr("已保存产物","Stored artifact")}: ${a.id}`} · {a.mediaType}</p>)}
@@ -83,7 +82,7 @@ export default function WorkItemsPanel({workspaceId,handshake,onOpenRoom,onHisto
     </div></DetailPanel>}
     {assigning&&item&&<DetailPanel drawer open title={tr("分配与启动确认","Assignment and start")} closeLabel={tr("取消分配","Cancel assignment")} onClose={()=>{if(!busy)setAssigning(false);}}><div className="squad-form">
       <p>{item.title}</p><ActorPicker label={tr("负责人","Owner")} actors={actors} value={owner} onChange={id=>{if(id){setOwner(id);setPreview(null);setVerificationPlanId(undefined);}}}/>
-      <p>{tr("实际执行者","Execution target")}: {targetId?agents.find(a=>a.id===targetId)?.nickname??targetId:tr("无模型调用","No model invocation")}{squad?` · ${tr("仅 Leader 首先规划","Only Leader plans initially")}`:""}</p>
+      <p>{tr("实际执行者","Execution target")}: {targetId?agents.find(a=>a.id===targetId)?.nickname??targetId:tr("无模型调用","No model invocation")}</p>
       <p>{tr("工具调用能力","Tool calling")}: {targetId?(agents.find(a=>a.id===targetId)?.modelCapabilities?.toolCalling?tr("支持，仍需权限与审批","Supported; permissions and approval still apply"):tr("未知或不支持","Unknown or unsupported")):tr("不适用","Not applicable")}</p>
       <p>{tr("工作区","Workspace")}: {workspaces.find(w=>w.id===workspaceId)?.displayPath??workspaceId}</p>
       <p>{tr("执行沿用工作区权限、工具审批和费用预算；不会修改来源房间。","Execution retains workspace permissions, tool approval and cost budgets; source room settings remain intact.")}</p>

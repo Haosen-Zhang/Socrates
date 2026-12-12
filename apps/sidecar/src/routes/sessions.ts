@@ -40,6 +40,9 @@ export function sessionRoutes(
       : null;
     const kind = body.kind ?? (body.mode === "chat" ? "chat" : "cowork");
     if (kind !== "chat" && kind !== "cowork") return c.json({ error: "invalid_room_kind" }, 400);
+    if (body.nativeDirect !== undefined && (kind !== "cowork" || body.nativeDirect !== true)) {
+      return c.json({ error: "invalid_session_input" }, 400);
+    }
     if (kind === "chat" && (body.mode !== "chat" || workspaceSelection || body.workspaceId)) {
       return c.json({ error: "chat_room_must_not_bind_workspace" }, 400);
     }
@@ -74,6 +77,12 @@ export function sessionRoutes(
         throw new Error("invalid_workspace_selection");
       }
       const defaults = normalizeCollaborationSettings(kind === "chat" ? DEFAULT_COLLABORATION_SETTINGS : collaborationDefaults());
+      // A Native room supplies members to the workbench. A saved team default
+      // must not opt the new room into the old planner or discussion loop.
+      if (body.nativeDirect === true) {
+        defaults.strategy = "single";
+        defaults.discussion.enabled = false;
+      }
       const capabilityErrors = validateCollaborationCapabilities(defaults);
       if (capabilityErrors.length) throw new Error(capabilityErrors[0]);
       return c.json(sessions.create({

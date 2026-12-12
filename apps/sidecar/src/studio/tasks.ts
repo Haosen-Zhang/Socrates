@@ -1,3 +1,4 @@
+import { interruptTools, ToolLoop } from "./tool-loop";
 import { checkParticipants, converse, type messageSchema } from "./conversation";
 import { Team, retire } from "./swarm";
 import { studioParticipants, studioWorkers } from "@socrates/core";
@@ -69,6 +70,7 @@ export const explain = (e: unknown) => {
       : "studio_operation_failed";
 };
 export class Tasks extends Journal {
+  readonly tools = new ToolLoop(this);
   readonly team = new Team(this);
   private controllers = new Map<string, AbortController>();
   private previews = new Map<string, { epoch: number; text: string }>();
@@ -91,9 +93,16 @@ export class Tasks extends Journal {
       .query<{ body: string }, []>("SELECT body FROM studio_tasks WHERE json_extract(body,'$.status')='running'")
       .all()) {
       const task: Task = JSON.parse(row.body);
+      interruptTools(task);
       task.status = "interrupted";
       task.epoch++;
       db.query("UPDATE studio_tasks SET body=? WHERE id=?").run(JSON.stringify(task), task.id);
+      // A synchronous native file write has no child process to outlive its host.
+      // Validation commands do, so keep their protection until the lease expires.
+      for (const step of task.toolSteps ?? []) {
+        if (step.tool === "write" && step.status === "interrupted" && step.approvedAt)
+          db.query("DELETE FROM workspace_leases WHERE task_id=?").run("studio:write:" + step.id);
+      }
       if (task.phase === "render") db.query("DELETE FROM workspace_leases WHERE task_id=?").run(this.writeKey(task));
     }
   }
@@ -161,6 +170,7 @@ export class Tasks extends Journal {
       base,
       parent: base,
       refs,
+      workspaceTools: "workspaceTools" in request && request.workspaceTools === "ask" ? true : undefined,
       documents: "documents" in request ? request.documents : undefined,
       objects: scene?.objects ?? [],
       region: scene?.region,
@@ -204,6 +214,13 @@ export class Tasks extends Journal {
     if (task.epoch !== epoch || !ongoing(task)) throw Error("studio_task_changed");
     if (task.base === null && ["approve", "reject", "append"].includes(action))
       throw Error("studio_transition_invalid");
+    if (
+      action === "resume" &&
+      task.toolSteps?.some(
+        (s) => s.status === "interrupted" && s.approvedAt && (s.tool === "run" || s.tool === "write"),
+      )
+    )
+      throw Error("studio_tool_unresolved");
     if (action === "approve" || action === "reject") {
       if (task.status !== "approval") throw Error("studio_not_pending");
       task.status = action === "approve" ? "running" : "cancelled";
@@ -220,6 +237,7 @@ export class Tasks extends Journal {
       delete task.plan;
       delete task.instruction;
     } else throw Error("studio_transition_invalid");
+    interruptTools(task);
     this.previews.delete(task.id);
     this.controllers.get(task.id)?.abort();
     this.team.cancel(task.id);
@@ -249,6 +267,7 @@ export class Tasks extends Journal {
       })
       .catch((e) => {
         if (controller.signal.aborted) return;
+        interruptTools(t);
         t.error = explain(e);
         t.status = t.error === "studio_runtime_quota" ? "quota" : "failed";
         this.save(t, host(t.status, t.error));
@@ -267,6 +286,18 @@ export class Tasks extends Journal {
     t.calls = (t.calls ?? 0) + 1;
   }
   async invoke(
+    t: Task,
+    role: StudioRole,
+    assignment: Record<string, unknown>,
+    images: string[],
+    signal: AbortSignal,
+    onText?: (value: string) => void,
+  ) {
+    return this.tools.invoke(t, role, assignment, signal, (packet) =>
+      this.invokeOnce(t, role, packet, images, signal, onText),
+    );
+  }
+  private async invokeOnce(
     t: Task,
     role: StudioRole,
     assignment: Record<string, unknown>,

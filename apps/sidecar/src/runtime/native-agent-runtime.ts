@@ -27,6 +27,7 @@ import { classifyProviderError } from "../provider-errors";
 import { executeProviderWithRetry, type ProviderRetryLifecycleEvent } from "../provider-retry";
 import { invocationModelOptions, rawTokenUsageOf } from "../gateway-aisdk";
 import type { ModelInvocationBroker } from "../services/model-invocation-broker";
+import { recordQuotaHeaders } from "../studio/quota";
 
 type NativeTool = {
   definition: ToolDefinition;
@@ -269,6 +270,7 @@ export function createAiSdkNativeStream(
               if (rawUsage?.[key] !== undefined) finalUsage[key] = rawUsage[key]!;
             }
             const response = await result.response;
+            if (profile.invocation && profile.modelId) recordQuotaHeaders(profile.invocation, profile.modelId, response?.headers);
             requestId = response?.headers?.["x-request-id"] ?? response?.id;
             yield { type: "usage", usage: finalUsage, requestId, finishReason, rawUsage };
           }
