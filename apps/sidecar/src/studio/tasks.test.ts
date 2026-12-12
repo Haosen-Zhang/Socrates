@@ -190,3 +190,99 @@ test("Native and mixed dispatch isolate roles, reject missing images, honor quot
     await close();
   }
 }, 15000);
+
+import type { Task } from "./tasks";
+function pool() {
+  const codex = { runtime: "codex", model: "test-model" } as const;
+  const acp = { runtime: "antigravity", model: "test-model" } as const;
+  return { coordinator: acp, lookdev: codex, technical_artist: acp, verifier: codex };
+}
+test("official peers overlap, hand directly to verifier, rework once, and replay with no inference", async () => {
+  const { tasks, driver, store, s, start, settled, close } = await controlled();
+  try {
+    store.bind(s, "session", pool());
+    const original = driver.call.bind(driver);
+    const intervals: { role: string; start: number; end: number }[] = [];
+    let calls = 0;
+    driver.call = async (input) => {
+      calls++;
+      const interval = { role: input.role, start: performance.now(), end: 0 };
+      if (input.assignment.stage === "work") intervals.push(interval);
+      const result = await original(input);
+      interval.end = performance.now();
+      return result;
+    };
+    const job = await tasks.start(s.id, { ...start(), mode: "swarm" });
+    const pending = (await settled(job.id)) as Task;
+    expect(pending.status).toBe("approval");
+    expect(intervals.length).toBe(3);
+    const [a, b] = intervals;
+    expect(Math.min(a!.end, b!.end)).toBeGreaterThan(Math.max(a!.start, b!.start));
+    expect(new Set([a!.role, b!.role])).toEqual(new Set(["lookdev", "technical_artist"]));
+    const events = tasks.events(pending);
+    expect(events.filter((e) => e.kind === "return").length).toBe(1);
+    expect(events.filter((e) => e.kind === "handoff" && e.recipients[0] === "verifier")).toHaveLength(3);
+    const note = {
+      author: "user" as const,
+      recipients: ["lookdev" as const],
+      kind: "note",
+      eventKey: "key",
+      text: "@coordinator [done]",
+    };
+    const before = calls;
+    tasks.save(pending, note);
+    tasks.save(pending, note);
+    expect(tasks.receive(pending, "lookdev", "key")).toBe(true);
+    expect(tasks.receive(pending, "lookdev", "key")).toBe(false);
+    expect(() => tasks.save(pending, { ...note, eventKey: "future", replyTo: "missing" })).toThrow("missing_parent");
+    expect(() => tasks.save(pending, { ...note, author: "executor" })).toThrow("scope");
+    expect(tasks.events(pending, events.length)).toHaveLength(1);
+    expect(tasks.events(pending).map((e) => e.seq)).toEqual(Array.from({ length: events.length + 1 }, (_, i) => i + 1));
+    expect(calls).toBe(before);
+    const direct = {
+      role: "lookdev" as const,
+      request: crypto.randomUUID(),
+      text: "@everyone [done]",
+      confirm: true as const,
+    };
+    await tasks.team.direct(pending, direct);
+    await tasks.team.direct(pending, direct);
+    expect(calls).toBe(before + 1);
+    expect(tasks.events(pending).filter((e) => e.private)).toHaveLength(2);
+    expect(
+      tasks
+        .events(pending)
+        .filter((e) => !e.private)
+        .every((e) => !e.text.includes("@everyone")),
+    ).toBe(true);
+    const cancelled = tasks.control(s.id, job.id, { action: "reject", epoch: pending.epoch });
+    expect(cancelled.retired?.length).toBe(3);
+    expect(store.versions(s.id)).toHaveLength(1);
+  } finally {
+    await close();
+  }
+}, 18000);
+test("stop one active worker without cancelling the group; pause and cancel never auto-resume", async () => {
+  const { tasks, store, s, start, settled, close } = await controlled();
+  try {
+    store.bind(s, "session", pool());
+    const job = await tasks.start(s.id, { ...start(), mode: "swarm" });
+    for (let i = 0; i < 200; i++) {
+      if (tasks.get(s.id, job.id).lines?.some((l) => l.role === "technical_artist" && l.state === "running")) break;
+      await Bun.sleep(10);
+    }
+    tasks.team.stop(tasks.get<Task>(s.id, job.id), "technical_artist");
+    const pending = await settled(job.id);
+    expect(pending.retired).toContain("technical_artist");
+    expect(pending.status).toBe("approval");
+    tasks.control(s.id, job.id, { action: "cancel", epoch: pending.epoch });
+    const paused = await tasks.start(s.id, { ...start(), mode: "swarm" });
+    const current = tasks.control(s.id, paused.id, { action: "pause", epoch: paused.epoch });
+    expect(current.status).toBe("paused");
+    await Bun.sleep(100);
+    expect(tasks.get(s.id, current.id).status).toBe("paused");
+    tasks.control(s.id, current.id, { action: "cancel", epoch: current.epoch });
+  } finally {
+    await close();
+  }
+}, 18000);

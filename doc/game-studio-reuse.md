@@ -3,6 +3,8 @@
 2026-12-12 核对 GitHub 仓库、指定提交的许可与 README。星数只用于初筛。以下参考项目没有复制源码、图标或品牌素材。
 
 | 用途 | 来源与版本 | 取舍、接入与验证 |
+| 桌面布局和对话 | 现有 React 19、Base UI 1.9、Zustand 5、WorkspaceDock、PanelResizeHandle、transport.ts，参考 react-resizable-panels MIT © Brian Vaughn | 沿用已有文件和差异栏尺寸策略及语言变量。重用项目 SDK、SSE、附件和成本服务。外部聊天壳和私有 Store 会重复持有房间状态，不引入。Chromium 检查三档尺寸。 |
+| 协作投影 | [React Flow](https://github.com/xyflow/xyflow) @xyflow/react 13.1.0 MIT © 2019–2025 webkid GmbH，约 39k 星 | 锁定 npm 版本及子依赖，保留上游标识。apps/desktop/src/studio/Team.tsx 只投影持久化消息，浏览器回放检查没有 POST。 |
 | --- | --- | --- |
 | 官方进程 | [T3 Code](https://github.com/pingdotgg/t3code/tree/e05d775a4fbaea203a9eb6d4daaf19de16b56c66) MIT © 2026 T3 Tools Inc.，约 97k 星。apps/server/src/orchestration-v2/Adapters/{Antigravity,Codex}AdapterV2.ts、docs/user/providers-antigravity.md | 适配器依赖 Effect、私有 provider-acp 和编排上下文。ACP TypeScript SDK 为 Apache-2.0。沿用 Socrates 的 AgentRuntime、RuntimeManager，在 studio/external.ts 仅处理必要的 stdio 协议。CLI 生成的 v2 接口与受控子进程验证，不内置厂商程序。Google 与 OpenAI 文档站本机返回 403，agy 兼容性以实测为准。 |
 | Blender | [MCP for Blender](https://github.com/ahujasid/mcp-for-blender/tree/61054367896ada03694f71591fdbacedb05a5e76) 约 38k 星，历史版本 MIT © 2025 Siddharth Ahuja，现主线 GPL-3.0 | README、LICENSE 核对。默认不装插件或启用通用脚本端口。受限副本通过独立 Blender 进程和内置 bpy，studio/scene.py。真实验证用 scripts/studio/smoke.ts。 |

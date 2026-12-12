@@ -466,3 +466,59 @@
   margin-top: 6px;
   padding: 6px 0;
 }
+.st-team {
+  overflow-wrap: anywhere;
+}
+.st-tabs {
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-bottom: 8px;
+}
+.st .st-tabs button {
+  padding: 5px 8px;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+.st-team small {
+  font-size: 12px;
+}
+.st-team article {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding: 8px 0;
+}
+.st-team p {
+  margin: 5px 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.st .st-team textarea {
+  min-height: 74px;
+  resize: vertical;
+  background: var(--bg);
+  margin-top: 10px;
+  width: 100%;
+}
+.st-history {
+  overflow: auto;
+  max-height: 44vh;
+  scrollbar-gutter: stable;
+}
+.st-graph {
+  margin-top: 12px;
+}
+.st-pool label {
+  display: inline-block;
+  font-size: 12px;
+  margin-right: 10px;
+}
+.st .st-pool input[type="checkbox"] {
+  width: auto;
+  margin-right: 4px;
+}
+.st-graph .react-flow__edge-text {
+  fill: var(--text);
+}
+.st-graph .react-flow__edge-textbg {
+  fill: var(--mid);
+}
