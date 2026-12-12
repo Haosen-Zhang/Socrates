@@ -40,6 +40,7 @@ export function program(name: Program, platform = process.platform, env = proces
         "/usr/local/bin",
         "/Applications/Blender.app/Contents/MacOS",
         "/Users/Shared/Epic Games/UE_5.5/Engine/Binaries/Mac",
+        "/Users/Shared/Epic Games/UE_5.5/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS",
       ].map((d) => join(d, filename)),
     );
   }

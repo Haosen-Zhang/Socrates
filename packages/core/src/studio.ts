@@ -237,3 +237,47 @@ export interface EditorStatus {
   selected?: string[];
   instance?: number;
 }
+
+export interface EngineReport {
+  center: number[];
+  upVector: number[];
+  engine: string;
+  asset: string;
+  actor: string;
+  dimensions: number[];
+  origin: number[];
+  materials: string[];
+  textures: string[];
+  collision: number;
+  visible: boolean;
+  up: string;
+  meshCount: number;
+  camera: number[];
+  screenshot: boolean;
+  digest: string;
+}
+export type EngineState =
+  | "starting"
+  | "importing"
+  | "capturing"
+  | "complete"
+  | "partial"
+  | "failed"
+  | "interrupted"
+  | "cleaned"
+  | "missing";
+export interface EngineCheck {
+  id: string;
+  session: string;
+  assetId: string;
+  base: string;
+  digest: string;
+  request: string;
+  created: string;
+  state: EngineState;
+  report?: EngineReport;
+  issues: string[];
+  screenshot?: string;
+  log: string[];
+  attempt: number;
+}

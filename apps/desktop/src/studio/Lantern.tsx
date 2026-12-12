@@ -1,3 +1,4 @@
+import { Engine } from "./Engine";
 import { useEffect, useState } from "react";
 import type { EditorStatus, LanternAsset, LanternRecipe, SceneVersion, StudioMode } from "@socrates/core";
 import { sidecarFetch, type Handshake } from "../transport";
@@ -247,6 +248,7 @@ export function Lantern({ t, id, base, request, hs, goal, mode }: Props) {
               </button>
             ))}
           </div>
+          <Engine key={asset.id} {...{ asset, t, request, hs, id }} />
         </>
       )}
     </section>

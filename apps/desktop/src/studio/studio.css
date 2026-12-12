@@ -565,3 +565,12 @@
 .st .st-inspector details {
   overflow-wrap: anywhere;
 }
+.st-engine {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+.st-engine img {
+  max-width: 100%;
+}
