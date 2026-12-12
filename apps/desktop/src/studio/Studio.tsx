@@ -1,19 +1,30 @@
+import { StudioComposer } from "./StudioComposer";
+import { Conversation } from "./Conversation";
 import { Lantern, Editor } from "./Lantern";
 import { Team } from "./Team";
-import { studioWorkers, type StudioWorker } from "@socrates/core";
+import {
+  studioParticipants,
+  studioWorkers,
+  type StudioWorker,
+  type StudioTask,
+  type StudioSession,
+  type StudioTurnMode,
+} from "@socrates/core";
 import { Connections, Summary, active, Log, useRuns } from "./Runs";
 import { Activity, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import WindowRoomToolbar from "../window/WindowRoomToolbar";
 import type { WindowToolbarMode } from "../window/windowChrome";
-import { useT } from "../store";
+import { useT, useStore } from "../store";
 import { recall, remember, restoredScene } from "../work/workbench";
 import SceneStart, { SceneMark, type SceneLink } from "./SceneStart";
 import {
   Box,
   Camera,
   ChevronDown,
-  ImagePlus,
+  FolderInput,
+  MessageSquare,
+  X,
   Maximize2,
   Minimize2,
   PanelRight,
@@ -27,7 +38,19 @@ import { sidecarFetch, requireOk, type Handshake } from "../transport";
 import WorkspaceDock from "../workspace/WorkspaceDock";
 import type { WorkspaceDockMode } from "../workspace/workspaceDockState";
 import { Art, Picture } from "./Art";
-import { api, draftFor, type View, type Draft, type Lang } from "./model";
+import {
+  api,
+  draftFor,
+  dispatchTurn,
+  boundModels,
+  isConversation,
+  messageBody,
+  modelName,
+  notice,
+  type View,
+  type Draft,
+  type Lang,
+} from "./model";
 import "./studio.css";
 
 interface StudioProps {
@@ -65,7 +88,7 @@ function StudioHeader({
 
 // Mounted directly in Work. The shared sidebar owns navigation, the selected project owns its scenes.
 export function Studio(props: StudioProps) {
-  const { hs, workspace, navigation, chrome, onNavigate, onNewRoom, onProject } = props;
+  const { hs, workspace, navigation, chrome, onNavigate, onProject } = props;
   const { lang, workspaces } = useStorePick("lang", "workspaces");
   const t: Lang = useCallback((zh, en) => (lang === "en" ? en : zh), [lang]);
   const tr = useT();
@@ -114,11 +137,11 @@ export function Studio(props: StudioProps) {
         createPortal(
           <>
             <div className="wb-section">
-              <span>{t("场景会话", "Scenes")}</span>
+              <span>{t("会话", "Conversations")}</span>
               <button
                 className="wb-icon"
-                title={t("新建场景会话", "New scene session")}
-                aria-label={t("新建场景会话", "New scene session")}
+                title={t("新建会话", "New conversation")}
+                aria-label={t("新建会话", "New conversation")}
                 onClick={() => {
                   create(true);
                   onNavigate();
@@ -135,40 +158,50 @@ export function Studio(props: StudioProps) {
                 aria-current={!creating && selected === s.id ? "page" : undefined}
                 onClick={() => change(s.id)}
               >
-                <Camera size={15} />
+                <MessageSquare size={15} />
                 <span className="truncate">{s.title}</span>
               </button>
             ))}
           </>,
           navigation,
         )}
-      {(!selected || creating) && (
-        <main>
-          <StudioHeader chrome={chrome} title={project?.label ?? tr("work_studio")} />
-          <div className="st-welcome">
-            {loading ? (
-              <p role="status">{tr("loading")}</p>
-            ) : error ? (
-              <div className="st-blank">
-                <p role="alert">{tr(error)}</p>
-                <button className="primary" onClick={() => retry((value) => value + 1)}>
-                  {tr("work_refresh")}
-                </button>
-              </div>
-            ) : (
-              <SceneStart
-                {...{ workspace, request, t, onProject, onNewRoom }}
-                count={scenes.length}
-                onCreate={(scene) => {
-                  list([scene, ...scenes]);
-                  change(scene.id);
-                }}
-                onCancel={selected ? () => create(false) : undefined}
-              />
-            )}
-          </div>
-        </main>
-      )}
+      {(!selected || creating) &&
+        (loading || error ? (
+          <main>
+            <StudioHeader chrome={chrome} title={project?.label ?? tr("work_studio")} />
+            <div className="st-blank">
+              {loading ? (
+                <p role="status">{tr("loading")}</p>
+              ) : (
+                <>
+                  <p role="alert">{notice(tr(error), t)}</p>
+                  <button className="primary" onClick={() => retry((value) => value + 1)}>
+                    {tr("work_refresh")}
+                  </button>
+                </>
+              )}
+            </div>
+          </main>
+        ) : (
+          <Session
+            key="draft"
+            {...props}
+            id=""
+            t={t}
+            onCancel={selected ? () => create(false) : undefined}
+            onCreate={async (next) => {
+              if (!workspace) {
+                remember("studio-current." + next.workspaceId, next.id);
+                remember("socrates.studio.project", next.workspaceId);
+                await useStore.getState().loadWorkspaces();
+                onProject(next.workspaceId);
+              } else {
+                list((rows) => [next, ...rows]);
+                change(next.id);
+              }
+            }}
+          />
+        ))}
       {selected && (
         <Activity mode={creating ? "hidden" : "visible"}>
           <Session key={selected} {...props} id={selected} t={t} />
@@ -187,36 +220,82 @@ function Session({
   chrome,
   narrow,
   onNavigate,
-}: StudioProps & { id: string; t: Lang }) {
+  onNewRoom,
+  onProject,
+  onCreate,
+  onCancel,
+}: StudioProps & { id: string; t: Lang; onCreate?: (next: StudioSession) => Promise<void>; onCancel?: () => void }) {
+  const [title, setTitle] = useState("");
+  const [room, setRoom] = useState("");
+  const draftKey = id || "new." + workspace;
+  const [importing, importPanel] = useState(false);
+  const [initialPane] = useState(() => id && sessionStorage.getItem("studio-focus." + id));
   const request = useMemo(() => api(hs), [hs]);
   const [data, set] = useState<View>();
+  const [defaults, setDefaults] = useState<Omit<View["settings"], "session">>();
+  useEffect(() => {
+    if (id) return;
+    let alive = true;
+    void request<Omit<View["settings"], "session">>(
+      "defaults" + (workspace ? "?workspace=" + encodeURIComponent(workspace) : ""),
+    )
+      .then((result) => {
+        if (alive) setDefaults(result);
+      })
+      .catch((e) => {
+        if (alive) fail(String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [workspace, request, id]);
   const [busy, working] = useState(false),
     [error, fail] = useState("");
   const [current, choose] = useState(""),
     [path, input] = useState(""),
     [camera, focus] = useState("");
-  const [draft, edit] = useState<Draft>(() => draftFor(id));
+  const [draft, edit] = useState<Draft>(() => {
+    const initial = draftFor(draftKey);
+    if (!initial.target && id && recall("studio-view." + id) === "conversation") initial.target = "conversation";
+    return initial;
+  });
   const [wide, enlarge] = useState(false);
   const [pane, tab] = useState<WorkspaceDockMode>(innerWidth >= 980 ? "overview" : "closed");
   const [size, resize] = useState(Number(localStorage.getItem("studio-width")) || 400);
   const [modeling, model] = useState(false);
-  const [settings, configure] = useState(false);
+  const [settings, configure] = useState(initialPane === "settings");
   const [filter, search] = useState("");
   const [history, setHistory] = useState<string[]>([]);
   const load = useCallback(async () => {
     const d = await request<View>(id);
     if (d.session.workspaceId !== workspace) throw Error("studio_project_changed");
     set(d);
+    fail("");
   }, [id, workspace, request]);
   useEffect(() => {
     if (narrow) tab("closed");
   }, [narrow]);
   useEffect(() => {
-    void load().catch((e) => fail(String(e)));
+    if (!id || !initialPane) return;
+    sessionStorage.removeItem("studio-focus." + id);
+    if (initialPane === "settings") tab("overview");
+    if (initialPane === "import") importPanel(true);
+  }, [id, initialPane]);
+  useEffect(() => {
+    if (id)
+      void load()
+        .then(() => {
+          const problem = sessionStorage.getItem("studio-first-error." + id);
+          if (problem) {
+            fail(problem);
+            sessionStorage.removeItem("studio-first-error." + id);
+          }
+        })
+        .catch((e) => fail(String(e)));
   }, [load]);
   useEffect(() => {
-    sessionStorage.setItem("studio." + id, JSON.stringify(draft));
-  }, [draft, id]);
+    sessionStorage.setItem("studio." + draftKey, JSON.stringify(draft));
+  }, [draft, draftKey]);
   const update = (patch: Partial<Draft>) => edit((old) => ({ ...old, ...patch }));
   const attempt = async (fn: () => Promise<void>) => {
     working(true);
@@ -229,8 +308,38 @@ function Session({
       working(false);
     }
   };
-  const { task, events, control, refresh, list } = useRuns(hs, id, request, load, choose, fail);
-  const [pool, pick] = useState<StudioWorker[]>(["lookdev", "technical_artist"]);
+  async function startSession(focus: "settings" | "import" | "none", firstTurn?: ReturnType<typeof messageBody>) {
+    if (!onCreate) return;
+    const session = await request<StudioSession>("sessions", {
+      workspace: workspace || null,
+      room: room || null,
+      title: title.trim() || draft.text.trim().split("\n")[0]?.slice(0, 48) || t("新对话", "New conversation"),
+    });
+    sessionStorage.setItem("studio." + session.id, JSON.stringify(draft));
+    sessionStorage.removeItem("studio." + draftKey);
+    if (focus !== "none") sessionStorage.setItem("studio-focus." + session.id, focus);
+    if (firstTurn) {
+      try {
+        await dispatchTurn(request, session.id, "messages", firstTurn);
+        sessionStorage.setItem(
+          "studio." + session.id,
+          JSON.stringify({ ...draft, text: "", documents: [], refs: [], target: "conversation" }),
+        );
+      } catch (e) {
+        sessionStorage.setItem("studio-first-error." + session.id, String(e));
+      }
+    }
+    await onCreate(session);
+  }
+  function showSettings() {
+    if (!id) return void attempt(() => startSession("settings"));
+    configure(true);
+    tab("overview");
+    enlarge(false);
+    onNavigate();
+  }
+  const { task, events, control, refresh, list, partial } = useRuns(hs, id, request, load, choose, fail);
+  const [selectedPool, pick] = useState<StudioWorker[]>(["lookdev", "technical_artist"]);
   const [concurrency, threads] = useState(3),
     [budget, setBudget] = useState(32);
   const [limit, cap] = useState(2);
@@ -238,11 +347,29 @@ function Session({
   const versions = data?.versions ?? [];
   const base = versions.find((v) => v.id === data?.session.baseline);
   const picked = versions.find((v) => v.id === current) ?? base;
+  const conversation = isConversation(draft, !!base, running ? list[0] : undefined);
+  const mode: StudioTurnMode = running
+    ? list[0]!.mode
+    : conversation
+      ? (draft.conversationMode ?? "direct")
+      : draft.mode;
+  const pool: StudioWorker[] =
+    conversation || selectedPool.includes("lookdev") ? selectedPool : ["lookdev", ...selectedPool];
+  const roles = studioParticipants(mode, pool);
+  const bindings = boundModels(data ?? (defaults ? { settings: { ...defaults, session: {} } } : undefined));
+  const lead = bindings[roles[0]!];
+  const missing = roles.filter((role) => !bindings[role]);
+  const messages = useMemo(() => list.filter((row) => row.base === null), [list]);
+  const sceneTask = task?.base ? task : list.find((row) => row.base);
+  const paneVisible = !!id && !!(picked || settings || task);
   const prev =
     versions.find((v) => v.id === picked?.parent) ??
     (picked !== base ? base : versions.filter((v) => v !== picked).slice(-1)[0]);
   const select = (v: SceneVersion) => {
     model(false);
+    importPanel(false);
+    update({ target: "scene" });
+    remember("studio-view." + id, "scene");
     choose(v.id);
     if (narrow) onNavigate();
     if (v.id !== picked?.id) update({ region: undefined, objects: [] });
@@ -269,41 +396,121 @@ function Session({
     if (!/^image\/(png|jpeg|webp)$/.test(img.mediaType)) throw Error("studio_invalid_image");
     edit((d) => ({ ...d, refs: [...d.refs.filter((i) => i.id !== img.id), { id: img.id, name: file.name }] }));
   };
-  const submit = () =>
+  const canSend =
+    !!draft.text.trim() &&
+    !busy &&
+    !modeling &&
+    (!id || !!data) &&
+    (conversation ? !running : !!base && (running ? task?.phase !== "render" : picked === base));
+  const submit = () => {
+    if (!canSend) return;
+    if (!id && (missing.length || roles.some((role) => bindings[role]?.runtime === "native_ai_sdk" && !room)))
+      return showSettings();
+    if (!running && missing.length) {
+      showSettings();
+      fail(t("请先选择模型", "Select a model first") + " · " + missing.map((r) => modelName(r, t)).join(", "));
+      return;
+    }
+    const expected = Object.fromEntries(roles.map((r) => [r, bindings[r]!]));
+    const recipients = running
+      ? ""
+      : roles
+          .map((role) => {
+            const b = expected[role]!;
+            return modelName(role, t) + " · " + b.runtime + " / " + b.model;
+          })
+          .join("\n");
+    const warning = conversation
+      ? [
+          recipients,
+          mode === "swarm"
+            ? t("本轮最多调用 ", "Call limit: ") + budget
+            : mode === "orchestrator"
+              ? t("本轮计划调用模型 3 次。", "This turn uses three model calls.")
+              : t("本轮调用主模型 1 次。", "This turn calls the selected model once."),
+          t(
+            "将发送本条消息、最近的公开对话和本次附件，可能消耗订阅或 API 额度。继续吗？",
+            "Send this message, recent public turns and selected attachments? Subscription or API charges may apply.",
+          ),
+          ...(draft.documents ?? []).map((d) => d.name),
+        ].join("\n\n")
+      : t(
+          "将按已选角色发送指令和场景图，可能消耗订阅或 API 费用。继续吗？",
+          "Share the instruction and scene images with the chosen roles? Subscription or API charges may apply.",
+        );
+    if (!window.confirm(warning)) return;
+    if (!id)
+      return void attempt(() => startSession("none", messageBody(draft, expected, { pool, concurrency, budget })));
     void attempt(async () => {
-      if (!base || modeling || !draft.text.trim()) return;
-      const warning = t(
-        "将按已选角色发送指令和场景图，可能消耗订阅或 API 费用。继续吗？",
-        "Share the instruction and scene images with the chosen roles? Subscription or API charges may apply.",
-      );
-      if (!window.confirm(warning)) return;
       if (running) await control("append", draft.text);
       else {
-        const body = {
-          base: base.id,
-          mode: draft.mode,
-          pool,
-          concurrency,
-          budget,
-          goal: draft.text,
-          objects: draft.objects,
-          region: draft.region,
-          refs: draft.refs.map((r) => r.id),
-          limit,
-          confirm: true,
-        };
-        const key = "studio-send." + id;
-        const last = JSON.parse(sessionStorage.getItem(key) ?? "null");
-        const requestId = last?.body === JSON.stringify(body) ? last.request : crypto.randomUUID();
-        sessionStorage.setItem(key, JSON.stringify({ request: requestId, body: JSON.stringify(body) }));
-        await request(id + "/tasks", { ...body, request: requestId });
-        sessionStorage.removeItem(key);
+        const body = conversation
+          ? messageBody(draft, expected, { pool, concurrency, budget })
+          : {
+              base: base!.id,
+              mode: draft.mode,
+              pool,
+              concurrency,
+              budget,
+              goal: draft.text,
+              objects: draft.objects,
+              region: draft.region,
+              refs: draft.refs.map((r) => r.id),
+              limit,
+              confirm: true,
+            };
+        await dispatchTurn(request, id, conversation ? "messages" : "tasks", body);
+        update({ text: "", objects: [], region: undefined, refs: [], documents: [] });
         await refresh();
       }
-      update({ text: "", objects: [], region: undefined, refs: [] });
+      if (running) update({ text: "" });
       configure(false);
-      if (!narrow) tab("overview");
+      if (!narrow && (!conversation || mode !== "direct")) tab("overview");
+      else tab("closed");
+      fail("");
     });
+  };
+  function switchTarget(scene: boolean) {
+    update({ target: scene ? "scene" : "conversation" });
+    remember("studio-view." + id, scene ? "scene" : "conversation");
+    model(false);
+    importPanel(false);
+    fail("");
+  }
+  function inspect(id: string) {
+    configure(false);
+    tab("overview");
+    enlarge(false);
+    void refresh(id).catch((e) => fail(String(e)));
+  }
+  function restore(turn: StudioTask) {
+    if (
+      (draft.text || draft.refs.length || draft.documents?.length) &&
+      !window.confirm(t("替换当前草稿？", "Replace the current draft?"))
+    )
+      return;
+    update({
+      text: turn.goal,
+      conversationMode: turn.mode,
+      documents: turn.documents,
+      refs: turn.refs?.map((id, index) => ({ id, name: t("参考图", "Reference") + " " + (index + 1) })) ?? [],
+    });
+  }
+  async function attach(file: File) {
+    if (file.type.startsWith("image/")) return upload(file);
+    if (
+      !conversation ||
+      file.size > 16000 ||
+      (draft.documents?.length ?? 0) >= 3 ||
+      !/\.(txt|md|csv|json|ts|tsx|js|jsx|py|rs|cpp|h|cs|css|html|yaml|yml)$/i.test(file.name)
+    )
+      throw Error(
+        t("支持图片和最多 3 份文本文件，文本每份上限 16 KB。", "Use images or up to 3 text files, 16 KB each."),
+      );
+    const text = await file.text();
+    if (!text || text.includes("\0")) throw Error(t("请选择非空文本文件。", "Choose a nonempty text file."));
+    edit((current) => ({ ...current, documents: [...(current.documents ?? []), { name: file.name, text }] }));
+  }
   const importForm = (
     <div className="st-import-form">
       <input
@@ -326,7 +533,7 @@ function Session({
       </p>
       <button
         className="primary"
-        disabled={busy || !data?.blender || !path.trim()}
+        disabled={busy || running || !data?.blender || !path.trim()}
         onClick={() =>
           void attempt(async () => {
             const v = await request<SceneVersion>(id + "/import", {
@@ -426,14 +633,14 @@ function Session({
   );
   const panel = settings ? (
     <>
-      {draft.mode === "swarm" && (
+      {mode === "swarm" && (
         <div className="st-inspector st-pool">
           <h3>{t("可选成员池", "Worker pool")}</h3>
           {studioWorkers.map((w) => (
             <label key={w}>
               <input
                 type="checkbox"
-                disabled={w === "lookdev"}
+                disabled={running || (!conversation && w === "lookdev") || (pool.length === 1 && pool.includes(w))}
                 checked={pool.includes(w)}
                 onChange={(e) => pick(e.target.checked ? [...pool, w] : pool.filter((x) => x !== w))}
               />
@@ -460,7 +667,7 @@ function Session({
           </div>
         </div>
       )}
-      <Connections {...{ t, id, request, data, load }} mode={draft.mode} />
+      <Connections {...{ t, id, request, data, load }} mode={mode} />
     </>
   ) : (
     <>
@@ -495,12 +702,13 @@ function Session({
           )}
         </>
       )}
-      {picked && inspector}
+      {!conversation && picked && inspector}
     </>
   );
   return (
     <>
-      {navigation &&
+      {id &&
+        navigation &&
         createPortal(
           <div className="wb-scene-links">
             {versions.length > 0 && (
@@ -510,7 +718,13 @@ function Session({
                   <ChevronDown size={14} />
                 </summary>
                 {[...versions].reverse().map((v, i) => (
-                  <button className="st-version" key={v.id} aria-pressed={picked === v} onClick={() => select(v)}>
+                  <button
+                    className="st-version"
+                    key={v.id}
+                    aria-pressed={!conversation && picked === v}
+                    disabled={running && conversation}
+                    onClick={() => select(v)}
+                  >
                     <Picture hs={hs} path={id + "/images/" + v.image} alt={v.report.camera} />
                     <span>
                       V{versions.length - i}
@@ -541,7 +755,7 @@ function Session({
         )}
       <main data-maximized={wide}>
         <StudioHeader
-          title={data?.session.title ?? "…"}
+          title={data?.session.title ?? (id ? "…" : t("新对话", "New conversation"))}
           chrome={{
             ...chrome,
             sidebarHidden: wide || chrome.sidebarHidden,
@@ -552,14 +766,41 @@ function Session({
             },
           }}
         >
-          {base && (
+          {onCancel && <button onClick={onCancel}>{t("取消", "Cancel")}</button>}
+          {base ? (
+            <div className="st-row st-target">
+              <button aria-pressed={conversation} disabled={running} onClick={() => switchTarget(false)}>
+                <MessageSquare size={15} />
+                {t("对话", "Chat")}
+              </button>
+              <button aria-pressed={!conversation && !modeling} disabled={running} onClick={() => switchTarget(true)}>
+                <Camera size={15} />
+                {t("场景", "Scene")}
+              </button>
+            </div>
+          ) : (
+            workspace && (
+              <button
+                aria-pressed={importing}
+                disabled={busy || running}
+                onClick={() => {
+                  if (!id) return void attempt(() => startSession("import"));
+                  importPanel(!importing);
+                }}
+              >
+                <FolderInput size={16} />
+                {t("导入场景", "Import scene")}
+              </button>
+            )
+          )}
+          {base && !conversation && (
             <button aria-pressed={modeling} onClick={() => model(!modeling)}>
               <Box size={16} />
               {t("建模", "Modeling")}
             </button>
           )}
           <div className="st-row">
-            {base && (
+            {base && !conversation && (
               <button
                 disabled={!history[0] || busy}
                 title={t("撤回采用", "Undo adoption")}
@@ -581,14 +822,12 @@ function Session({
               {wide ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
             <button
-              aria-pressed={!wide && pane !== "closed" && !!(picked || settings)}
-              title={picked ? t("协作栏", "Inspector") : t("连接与设置", "Connections")}
+              aria-pressed={!wide && pane !== "closed" && paneVisible}
+              title={picked || task ? t("协作栏", "Inspector") : t("连接与设置", "Connections")}
               onClick={() => {
                 enlarge(false);
-                if (!picked && !settings) {
-                  configure(true);
-                  tab("overview");
-                } else tab(pane === "closed" || wide ? "overview" : "closed");
+                if (!paneVisible) showSettings();
+                else tab(pane === "closed" || wide ? "overview" : "closed");
                 if (narrow) onNavigate();
               }}
             >
@@ -596,8 +835,46 @@ function Session({
             </button>
           </div>
         </StudioHeader>
-        <div className="st-talk">
-          {modeling && base ? (
+        <div className="st-talk" key={conversation ? "dialogue" : "scene"}>
+          {importing && !base && (
+            <div className="st-inline-import">
+              <div className="st-row">
+                <h3>{t("导入 Blender 场景", "Import Blender scene")}</h3>
+                <button title={t("关闭", "Close")} onClick={() => importPanel(false)}>
+                  <X size={16} />
+                </button>
+              </div>
+              {importForm}
+            </div>
+          )}
+          {conversation ? (
+            messages.length ? (
+              <Conversation
+                list={messages}
+                {...{ t, partial, busy, restore, inspect }}
+                send={(a) => void attempt(() => control(a))}
+              />
+            ) : (
+              !importing && (
+                <div className="st-blank st-intro">
+                  <SceneMark />
+                  <h2>{t("今天想做什么？", "What would you like to work on?")}</h2>
+                  <p>
+                    {t(
+                      "直接提问、讨论想法，或邀请多个模型一起工作。",
+                      "Ask a question, explore an idea or work with several models.",
+                    )}
+                  </p>
+                  {!id && (
+                    <SceneStart
+                      {...{ workspace, title, room, setRoom, setTitle, onProject, onNewRoom, t, busy, fail }}
+                      start={() => void attempt(() => startSession("none"))}
+                    />
+                  )}
+                </div>
+              )
+            )
+          ) : modeling && base ? (
             <Lantern {...{ hs, t, id, request }} base={base.id} mode={draft.mode} goal={draft.text} />
           ) : picked ? (
             <>
@@ -615,125 +892,35 @@ function Session({
                 isBase={base === picked}
                 adopt={() => void attempt(() => adopt(picked))}
               />
-              {task && <Summary {...{ task, t, busy }} send={(a) => void attempt(() => control(a))} />}
+              {sceneTask && <Summary task={sceneTask} {...{ t, busy }} send={(a) => void attempt(() => control(a))} />}
             </>
-          ) : (
-            <div className="st-blank">
-              <SceneMark />
-              <h2>{t("导入 Blender 场景", "Import a Blender scene")}</h2>
-              {data && importForm}
-            </div>
-          )}
+          ) : null}
         </div>
-        <footer>
-          {error && (
-            <p role="alert" onClick={() => fail("")}>
-              {error}
-            </p>
-          )}
-          {busy && <p role="status">{t("处理中…", "Working…")}</p>}
-          {base && (
-            <div className="st-compose">
-              <div className="st-chips">
-                {draft.refs.map((r) => (
-                  <button
-                    key={r.id}
-                    title={r.name}
-                    onClick={() => update({ refs: draft.refs.filter((i) => i.id !== r.id) })}
-                  >
-                    <Picture hs={hs} path={id + "/images/" + r.id} alt={r.name} /> ×
-                  </button>
-                ))}
-                {draft.objects.map((o) => (
-                  <button key={o} onClick={() => update({ objects: draft.objects.filter((n) => n !== o) })}>
-                    {o} ×
-                  </button>
-                ))}
-              </div>
-              <textarea
-                aria-label={t("主对话", "Main conversation")}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    !e.nativeEvent.isComposing &&
-                    (e.metaKey || e.ctrlKey) &&
-                    !busy &&
-                    base &&
-                    (running || picked === base)
-                  ) {
-                    e.preventDefault();
-                    submit();
-                  }
-                }}
-                value={draft.text}
-                onChange={(e) => update({ text: e.target.value })}
-                placeholder={t("描述要改动的画面与保持项…", "Describe what should change and what to preserve…")}
-              />
-              <div className="st-row st-tools">
-                <label className="st-add" title={t("添加参考图", "Add reference")}>
-                  <ImagePlus size={17} />
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    disabled={busy}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (file) void attempt(() => upload(file));
-                    }}
-                  />
-                </label>
-                <select
-                  disabled={running}
-                  aria-label="Mode"
-                  value={draft.mode}
-                  onChange={(e) => update({ mode: e.target.value as Draft["mode"] })}
-                >
-                  <option value="orchestrator">Orchestrator</option>
-                  <option value="swarm">Swarm</option>
-                </select>
-                <button
-                  onClick={() => {
-                    configure(true);
-                    tab("overview");
-                  }}
-                >
-                  <Settings2 size={15} /> {t("模型", "Models")}
-                </button>
-                {!running && (
-                  <select
-                    aria-label={t("返工上限", "Revision limit")}
-                    value={limit}
-                    onChange={(e) => cap(Number(e.target.value))}
-                  >
-                    {[0, 1, 2, 3, 4, 5].map((n) => (
-                      <option key={n} value={n}>
-                        {t("返工", "Retries")} {n}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <button
-                  className="primary"
-                  style={{ marginLeft: "auto" }}
-                  disabled={
-                    busy ||
-                    !base ||
-                    modeling ||
-                    !draft.text.trim() ||
-                    (!running && picked !== base) ||
-                    (running && task?.phase === "render")
-                  }
-                  onClick={submit}
-                >
-                  {running ? t("追加要求", "Follow up") : t("发送", "Send")} ↑
-                </button>
-              </div>
-            </div>
-          )}
-        </footer>
+        <StudioComposer
+          {...{
+            hs,
+            id,
+            t,
+            mode,
+            lead,
+            conversation,
+            busy,
+            running,
+            canSend,
+            limit,
+            cap,
+            draft,
+            update,
+            error,
+            fail,
+            submit,
+            showSettings,
+          }}
+          attach={(file) => void attempt(() => attach(file))}
+          stop={() => void attempt(() => control("cancel"))}
+        />
       </main>
-      {!wide && pane !== "closed" && (picked || settings) && (
+      {!wide && pane !== "closed" && paneVisible && (
         <>
           <button className="st-shade" aria-label="Close" onClick={() => tab("closed")} />
           <div className="st-dock" style={{ "--workspace-dock-width": size + "px" } as CSSProperties}>
@@ -743,10 +930,10 @@ function Session({
               mode={pane}
               overview={
                 <>
-                  {picked && (
+                  {(picked || task) && (
                     <div className="st-row st-switch">
                       <button aria-pressed={!settings} onClick={() => configure(false)}>
-                        {t("场景", "Scene")}
+                        {conversation ? t("协作", "Activity") : t("场景", "Scene")}
                       </button>
                       <button aria-pressed={settings} onClick={() => configure(true)}>
                         {t("模型", "Models")}

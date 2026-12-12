@@ -35,14 +35,26 @@ export class StudioStore {
       .all(workspace);
   }
   create(workspace: string, title: string, room: string | null) {
+    return this.createSession(workspace, title, room, crypto.randomUUID());
+  }
+  private createSession(workspace: string, title: string, room: string | null, id: string) {
     const { identity } = this.project(workspace);
-    const id = crypto.randomUUID();
     return this.db.transaction(() => {
       this.db
         .query("INSERT INTO studio_sessions VALUES(?,?,?,?,?,NULL,?)")
         .run(id, workspace, identity, room, title, now());
       return this.session(id);
     })();
+  }
+  createLocal(title: string) {
+    const id = crypto.randomUUID();
+    const workspace = this.workspaces.createManaged(id, "Socrates");
+    try {
+      return this.createSession(workspace.id, title, null, id);
+    } catch (error) {
+      this.workspaces.discardManaged(id);
+      throw error;
+    }
   }
   session(id: string) {
     const s = this.db
@@ -88,13 +100,18 @@ export class StudioStore {
       }),
     };
   }
+  private bindings(scope: string): StudioBindings {
+    return JSON.parse(
+      this.db.query<{ bindings: string }, [string]>("SELECT bindings FROM studio_settings WHERE scope=?").get(scope)
+        ?.bindings ?? "{}",
+    );
+  }
+  defaults(workspace?: string) {
+    if (workspace) this.project(workspace);
+    return { global: this.bindings("global"), project: workspace ? this.bindings("project:" + workspace) : {} };
+  }
   settings(s: StudioSession) {
-    const get = (scope: string): StudioBindings =>
-      JSON.parse(
-        this.db.query<{ bindings: string }, [string]>("SELECT bindings FROM studio_settings WHERE scope=?").get(scope)
-          ?.bindings ?? "{}",
-      );
-    return { global: get("global"), project: get("project:" + s.workspaceId), session: get("session:" + s.id) };
+    return { ...this.defaults(s.workspaceId), session: this.bindings("session:" + s.id) };
   }
   bind(s: StudioSession, level: "global" | "project" | "session", bindings: StudioBindings) {
     const key = level === "global" ? level : level + ":" + (level === "session" ? s.id : s.workspaceId);

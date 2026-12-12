@@ -107,9 +107,11 @@ export async function controlled() {
           yield {
             type: "text_delta",
             text: JSON.stringify(
-              req.prompt.includes('"stage":"plan"')
-                ? { plan: "test", allowed: ["a1", "a2"] }
-                : { edits: [{ light: "a1", factor: 1.5 }] },
+              req.prompt.includes('"stage":"answer"')
+                ? { answer: "Native conversation response" }
+                : req.prompt.includes('"stage":"plan"')
+                  ? { plan: "test", allowed: ["a1", "a2"] }
+                  : { edits: [{ light: "a1", factor: 1.5 }] },
             ),
           };
         },

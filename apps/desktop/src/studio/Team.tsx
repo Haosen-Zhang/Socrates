@@ -246,9 +246,11 @@ export function Team({ task, events, t, request, refresh, jump }: Props) {
         <>
           <h3>{t("本轮目标", "Goal")}</h3>
           <p>{task.goal}</p>
-          <small>
-            {t("锁定几何和相机", "Geometry & camera locked")} · {task.base.slice(0, 7)}
-          </small>
+          {task.base && (
+            <small>
+              {t("锁定几何和相机", "Geometry & camera locked")} · {task.base.slice(0, 7)}
+            </small>
+          )}
           <p>{task.plan}</p>
           {task.candidate && (
             <button onClick={() => jump(task.candidate!)}>

@@ -25,7 +25,7 @@ function fixture() {
   mkdirSync(directory);
   const db = openDb(join(root, "db"));
   clean.push(() => db.close());
-  const manager = new WorkspaceManager(db);
+  const manager = new WorkspaceManager(db, join(root, "managed"));
   const store = new StudioStore(
     db,
     root,
@@ -117,3 +117,27 @@ for (const kind of ["antigravity", "codex"] as ExternalKind[]) {
     12000,
   );
 }
+
+test("new Work conversations can start in an isolated managed workspace without a project or Blender", async () => {
+  const { store, root, s } = fixture();
+  const app = studioRoutes(store);
+  const lead = { runtime: "codex", model: "test-model" } as const;
+  store.bind(s, "global", { orchestrator: lead });
+  store.bind(s, "project", { executor: lead });
+  const defaults = await app.request("/defaults");
+  expect(await defaults.json()).toEqual({ global: { orchestrator: lead }, project: {} });
+  const create = (room: string | null) =>
+    app.request("/sessions", { method: "POST", body: JSON.stringify({ title: "hello", workspace: null, room }) });
+  expect((await create("foreign")).status).toBe(409);
+  const res = await create(null);
+  expect(res.status).toBe(200);
+  const session = store.session(((await res.json()) as { id: string }).id);
+  const workspace = store.project(session.workspaceId).ws;
+  expect(workspace.ownership).toBe("managed");
+  expect(workspace.ownerSessionId).toBe(session.id);
+  expect(workspace.displayPath).toBe(join(root, "managed", session.id));
+  expect(store.list(workspace.id).map((item) => item.title)).toEqual(["hello"]);
+  expect(session.baseline).toBeNull();
+  expect(store.versions(session.id)).toEqual([]);
+  expect(store.settings(session).global.orchestrator).toEqual(lead);
+});

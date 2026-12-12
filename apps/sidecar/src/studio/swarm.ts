@@ -59,11 +59,33 @@ export class Team {
     });
   }
   async workers(t: Task, v: SceneVersion, ctx: ReturnType<Tasks["context"]>, signal: AbortSignal) {
+    const pairs = ctx.pairs.filter((p) => t.allowed?.includes(p.light));
+    await this.runWorkers(t, ctx, signal, { v, pairs });
+    signal.throwIfAborted();
+    t.edits = patch.parse(t.lines!.filter((l) => l.state === "verified").flatMap((l) => l.edits ?? []));
+    t.status = "approval";
+    this.host.save(t, {
+      author: "coordinator",
+      kind: "approval",
+      recipients: ["user"],
+      text: JSON.stringify(t.edits),
+    });
+  }
+  async contributions(t: Task, ctx: Record<string, unknown>, signal: AbortSignal) {
+    if (t.base !== null) throw Error("studio_phase_invalid");
+    await this.runWorkers(t, ctx, signal);
+  }
+  private async runWorkers(
+    t: Task,
+    ctx: Record<string, unknown>,
+    signal: AbortSignal,
+    scene?: { v: SceneVersion; pairs: ReturnType<Tasks["context"]>["pairs"] },
+  ) {
     const live = { t, abort: new Map<StudioWorker, AbortController>() };
     this.live.set(t.id, live);
     const controller = new AbortController();
     const group = AbortSignal.any([controller.signal, signal]);
-    const pairs = ctx.pairs.filter((p) => t.allowed?.includes(p.light));
+    const pairs = scene?.pairs;
     const work = async (line: WorkLine) => {
       const role = line.role;
       const id = [t.id, t.attempt, role, line.cycle].join("/");
@@ -78,7 +100,7 @@ export class Team {
           text: line.feedback ?? line.assignment,
           workId: id,
           eventKey: id + "/assign",
-          artifactRefs: [v.id],
+          artifactRefs: scene ? [scene.v.id] : [],
         })!;
         this.host.receive(t, role, message.eventKey);
         line.state = "running";
@@ -88,39 +110,48 @@ export class Team {
           {
             ...ctx,
             pairs,
-            stage: "work",
+            stage: scene ? "work" : "contribute",
             role,
             line: line.assignment,
             plan: t.plan,
             feedback: line.feedback ?? t.instruction,
-            schema: {
-              evidence: "findings and constraints",
-              edits: role === "lookdev" ? [{ light: "exact id", factor: "number" }] : [],
-            },
+            schema: scene
+              ? {
+                  evidence: "findings and constraints",
+                  edits: role === "lookdev" ? [{ light: "exact id", factor: "number" }] : [],
+                }
+              : undefined,
           },
-          t.roles[role]!.vision ? [v.image] : [],
+          scene && t.roles[role]!.vision ? [scene.v.image] : [],
           combined,
         );
         combined.throwIfAborted();
-        const item = result.parse(output);
-        if (
-          (role === "lookdev") !== !!item.edits.length ||
-          item.edits.some((e) => !pairs.some((p) => e.light === p.light))
-        )
-          throw Error("studio_invalid_target");
-        line.edits = item.edits;
-        line.evidence = item.evidence;
+        let handoff: string;
+        if (scene) {
+          const item = result.parse(output);
+          if (
+            (role === "lookdev") !== !!item.edits.length ||
+            item.edits.some((e) => !scene.pairs.some((p) => e.light === p.light))
+          )
+            throw Error("studio_invalid_target");
+          line.edits = item.edits;
+          line.evidence = item.evidence;
+          handoff = JSON.stringify(item);
+        } else {
+          line.evidence = z.string().trim().min(1).max(32000).parse(output);
+          handoff = line.evidence;
+        }
         line.state = "handoff";
         line.message = id + "/handoff";
         this.host.save(t, {
           kind: "handoff",
           author: role,
           recipients: ["verifier"],
-          text: JSON.stringify(item),
+          text: handoff,
           workId: id,
           replyTo: message.eventKey,
           eventKey: line.message,
-          artifactRefs: [v.id],
+          artifactRefs: scene ? [scene.v.id] : [],
         });
       } catch (e) {
         if (!local.signal.aborted) throw e;
@@ -150,7 +181,7 @@ export class Team {
               {
                 ...ctx,
                 pairs,
-                stage: "verify",
+                stage: scene ? "verify" : "check",
                 role: l.role,
                 cycle: l.cycle,
                 assignment: l.assignment,
@@ -179,17 +210,9 @@ export class Team {
         }
         if (!t.lines!.some((l) => l.state === "returned")) break;
       }
-      t.edits = patch.parse(t.lines!.filter((l) => l.state === "verified").flatMap((l) => l.edits ?? []));
-      t.status = "approval";
-      this.host.save(t, {
-        author: "coordinator",
-        kind: "approval",
-        recipients: ["user"],
-        text: JSON.stringify(t.edits),
-      });
     } finally {
       controller.abort();
-      this.live.delete(t.id);
+      if (this.live.get(t.id) === live) this.live.delete(t.id);
     }
   }
   stop(t: Task, role: StudioWorker) {
