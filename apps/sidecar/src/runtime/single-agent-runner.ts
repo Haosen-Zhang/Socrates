@@ -474,8 +474,9 @@ export class SingleAgentRunner {
             `<untrusted_attachment name=${JSON.stringify(record.filename)}>\n${text}\n</untrusted_attachment>`,
           );
         } else if (part.type === "image") {
-          if (message.turnId === currentTurnId) throw new Error("native_runtime_image_not_supported");
-          blocks.push(`[Previous image attachment ${JSON.stringify(part.attachmentId)} is unavailable to this runtime.]`);
+          if (!workspaceId || !this.attachments.belongsToWorkspace(part.attachmentId, workspaceId)) throw new Error("attachment_not_found");
+          // Resolve bytes only after the context window is selected. Keep owned IDs durable.
+          if (message.turnId === currentTurnId && !this.attachments.get(part.attachmentId)) throw new Error("attachment_not_found");
         } else if (part.type === "workspace_ref") {
           if (part.attachmentId) {
             if (!workspaceId || !this.attachments.belongsToWorkspace(part.attachmentId, workspaceId)) {
@@ -763,6 +764,9 @@ export class SingleAgentRunner {
       const capabilities = capabilitySnapshot && typeof capabilitySnapshot === "object"
         ? capabilitySnapshot as Record<string, unknown>
         : {};
+      if (capabilities.imageInput !== true && history.some(m => m.turnId === prepared.turnId && m.parts.some(p => p.type === "image"))) {
+        throw new Error("native_runtime_image_not_supported");
+      }
       const resolution = capabilities.contextWindow && typeof capabilities.contextWindow === "object"
         ? capabilities.contextWindow as Record<string, unknown>
         : null;
