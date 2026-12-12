@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, realpathSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freezeStudioRole, type ExternalKind } from "@socrates/core";
@@ -135,7 +135,10 @@ test("new Work conversations can start in an isolated managed workspace without 
   const workspace = store.project(session.workspaceId).ws;
   expect(workspace.ownership).toBe("managed");
   expect(workspace.ownerSessionId).toBe(session.id);
-  expect(workspace.displayPath).toBe(join(root, "managed", session.id));
+  // macOS exposes the temporary root via /var, while managed workspaces store its physical path.
+  const expectedPath = join(realpathSync(root), "managed", session.id).normalize("NFC");
+  expect(workspace.displayPath).toBe(expectedPath);
+  expect(workspace.canonicalPath).toBe(expectedPath);
   expect(store.list(workspace.id).map((item) => item.title)).toEqual(["hello"]);
   expect(session.baseline).toBeNull();
   expect(store.versions(session.id)).toEqual([]);
