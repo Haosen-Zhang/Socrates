@@ -1,3 +1,5 @@
+import { Team } from "./Team";
+import { studioWorkers, type StudioWorker } from "@socrates/core";
 import { Connections, Summary, active, Log, useRuns } from "./Runs";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -259,7 +261,10 @@ function Session({
       working(false);
     }
   };
-  const { task, events, control, refresh, list } = useRuns(id, request, load, choose, fail);
+  const { task, events, control, refresh, list } = useRuns(hs, id, request, load, choose, fail);
+  const [pool, pick] = useState<StudioWorker[]>(["lookdev", "technical_artist"]);
+  const [concurrency, threads] = useState(3),
+    [budget, setBudget] = useState(32);
   const [limit, cap] = useState(2);
   const running = active(list[0]);
   const versions = data?.versions ?? [];
@@ -308,6 +313,9 @@ function Session({
         const body = {
           base: base.id,
           mode: draft.mode,
+          pool,
+          concurrency,
+          budget,
           goal: draft.text,
           objects: draft.objects,
           region: draft.region,
@@ -416,7 +424,43 @@ function Session({
     </div>
   );
   const panel = settings ? (
-    <Connections {...{ t, id, request, data, load }} mode={draft.mode} />
+    <>
+      {draft.mode === "swarm" && (
+        <div className="st-inspector st-pool">
+          <h3>{t("可选成员池", "Worker pool")}</h3>
+          {studioWorkers.map((w) => (
+            <label key={w}>
+              <input
+                type="checkbox"
+                disabled={w === "lookdev"}
+                checked={pool.includes(w)}
+                onChange={(e) => pick(e.target.checked ? [...pool, w] : pool.filter((x) => x !== w))}
+              />
+              {w}
+            </label>
+          ))}
+          <div className="st-row">
+            <label>
+              {t("并发", "Parallel")}
+              <select value={concurrency} onChange={(e) => threads(Number(e.target.value))}>
+                {[1, 2, 3, 4].map((i) => (
+                  <option key={i}>{i}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("调用上限", "Call limit")}
+              <select value={budget} onChange={(e) => setBudget(Number(e.target.value))}>
+                {[4, 8, 16, 32, 64].map((i) => (
+                  <option key={i}>{i}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+      )}
+      <Connections {...{ t, id, request, data, load }} mode={draft.mode} />
+    </>
   ) : (
     <>
       {task && (
@@ -435,7 +479,19 @@ function Session({
               ))}
             </select>
           </div>
-          <Log {...{ t, task, events }} />
+          {task.mode === "swarm" ? (
+            <Team
+              key={task.id}
+              {...{ t, task, events, request, refresh }}
+              jump={(id) => {
+                const version = versions.find((v) => v.id === id);
+                if (version) select(version);
+                if (narrow) tab("closed");
+              }}
+            />
+          ) : (
+            <Log {...{ t, task, events }} />
+          )}
         </>
       )}
       {inspector}

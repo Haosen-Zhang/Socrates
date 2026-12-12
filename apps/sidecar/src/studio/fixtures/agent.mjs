@@ -46,13 +46,38 @@ for await (const line of inputs) {
     const { params } = JSON.parse(line);
     const parts = params.input ?? params.prompt;
     const spec = JSON.parse(parts[0].text.split("\n").at(-1));
-    const lights = spec.pairs.slice(0,2).map(p=>p.light);
-    const factor = spec.goal.includes("dim") ? .48 : 1.85;
-    if (spec.stage === "plan" && parts.length>=2)
-      text = JSON.stringify({plan:"Adjust the closest two pairs, retaining framing.",allowed:lights});
-    if (spec.stage === "proposal") text = JSON.stringify({edits:lights.map(light=>({light,factor}))});
-    if (spec.stage === "review" && parts.length>=3)
-      text = JSON.stringify({decision:"ask",review:"Controlled transport received both frames. Human visual review required."});
+    const lights = (spec.pairs ?? []).slice(0, 2).map((p) => p.light);
+    const factor = (spec.goal ?? "").includes("dim") ? 0.48 : 1.85;
+    if (spec.stage === "plan" && parts.length >= 2)
+      text = JSON.stringify({ plan: "Adjust the closest two pairs, retaining framing.", allowed: lights });
+    if (spec.stage === "direct") text = JSON.stringify({ reply: "Private response" });
+    if (spec.stage === "dispatch")
+      text = JSON.stringify({
+        plan: "Two independent checks",
+        allowed: lights,
+        lines: [
+          { role: "lookdev", assignment: "Lighting" },
+          { role: "technical_artist", assignment: "Tools" },
+        ],
+      });
+    if (spec.stage === "work") {
+      await new Promise((resolve) => setTimeout(resolve, 220));
+      text = JSON.stringify({
+        evidence: spec.line,
+        edits: spec.role === "lookdev" ? lights.map((light) => ({ light, factor })) : [],
+      });
+    }
+    if (spec.stage === "verify")
+      text = JSON.stringify({
+        accept: spec.role !== "lookdev" || spec.cycle > 0,
+        feedback: "Check the matching shades",
+      });
+    if (spec.stage === "proposal") text = JSON.stringify({ edits: lights.map((light) => ({ light, factor })) });
+    if (spec.stage === "review" && parts.length >= 3)
+      text = JSON.stringify({
+        decision: "ask",
+        review: "Controlled transport received both frames. Human visual review required.",
+      });
   }
   if (kind === "codex") {
     send({ method: "item/agentMessage/delta", params: { threadId: thread, turnId: "turn", delta: text } });

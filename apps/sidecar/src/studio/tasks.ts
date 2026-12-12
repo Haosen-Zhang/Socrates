@@ -1,3 +1,5 @@
+import { Team, retire } from "./swarm";
+import { studioWorkers } from "@socrates/core";
 import { z } from "zod";
 import type { StudioTask, StudioRole, SceneVersion } from "@socrates/core";
 import { Journal, type Note } from "./journal";
@@ -15,6 +17,14 @@ export const startSchema = z
     goal: text,
     mode: z.enum(["orchestrator", "swarm"]),
     limit: z.int().min(0).max(5).default(2),
+    pool: z
+      .array(z.enum(studioWorkers))
+      .min(1)
+      .max(4)
+      .refine((p) => new Set(p).size === p.length && p.includes("lookdev"))
+      .default(["lookdev", "technical_artist"]),
+    concurrency: z.int().min(1).max(4).default(3),
+    budget: z.int().min(1).max(80).default(32),
     refs: z.array(name).max(6).default([]),
     objects: z.array(name).max(64).default([]),
     region: z
@@ -58,6 +68,7 @@ export const explain = (e: unknown) => {
       : "studio_operation_failed";
 };
 export class Tasks extends Journal {
+  readonly team = new Team(this);
   private controllers = new Map<string, AbortController>();
   constructor(
     store: StudioStore,
@@ -105,13 +116,20 @@ export class Tasks extends Journal {
       throw Error("studio_stale_selection");
     for (const id of [v.image, ...refs]) this.store.image(s, id);
     if (!targets(v.report).length) throw Error("studio_no_writable_pairs");
-    if (mode !== "orchestrator") throw Error("studio_swarm_unavailable");
-    const roles = await this.driver.freeze(s, ["orchestrator", "executor"]);
+
+    const roles = await this.driver.freeze(
+      s,
+      mode === "swarm" ? ["coordinator", ...request.pool, "verifier"] : ["orchestrator", "executor"],
+    );
     const task: Task = {
       id: crypto.randomUUID(),
       session,
       mode,
       roles,
+      pool: request.pool,
+      budget: request.budget,
+      concurrency: request.concurrency,
+      calls: 0,
       base,
       parent: base,
       refs,
@@ -141,7 +159,7 @@ export class Tasks extends Journal {
         this.save(task, {
           kind: "goal",
           author: "user",
-          recipients: ["orchestrator"],
+          recipients: [mode === "swarm" ? "coordinator" : "orchestrator"],
           text: goal,
           artifactRefs: [v.id],
         });
@@ -171,9 +189,11 @@ export class Tasks extends Journal {
       delete task.instruction;
     } else throw Error("studio_transition_invalid");
     this.controllers.get(task.id)?.abort();
+    this.team.cancel(task.id);
     this.store.db
       .transaction(() => {
         this.save(task, { author: "user", recipients: ["host"], kind: action, text: text ?? action });
+        if (task.status === "cancelled" && task.mode === "swarm") retire(task, this);
         this.bump(task);
       })
       .immediate();
@@ -191,21 +211,35 @@ export class Tasks extends Journal {
     const controller = new AbortController();
     this.controllers.set(t.id, controller);
     void this.drive(t, controller.signal)
+      .then(() => {
+        if (!controller.signal.aborted && !ongoing(t) && t.mode === "swarm") retire(t, this);
+      })
       .catch((e) => {
         if (controller.signal.aborted) return;
         t.error = explain(e);
         t.status = t.error === "studio_runtime_quota" ? "quota" : "failed";
         this.save(t, host(t.status, t.error));
+        if (!ongoing(t) && t.mode === "swarm") retire(t, this);
       })
       .catch(() => {})
       .finally(() => {
         if (this.controllers.get(t.id) === controller) this.controllers.delete(t.id);
       });
   }
+  charge(t: Task) {
+    if ((t.calls ?? 0) >= (t.budget ?? 32)) throw Error("studio_call_limit");
+    t.calls = (t.calls ?? 0) + 1;
+  }
   async invoke(t: Task, role: StudioRole, assignment: Record<string, unknown>, images: string[], signal: AbortSignal) {
     signal.throwIfAborted();
+    this.charge(t);
     this.save(t, { ...host("call", assignment.stage as string), recipients: [role] });
-    const result = await this.driver.call({ task: t, role, assignment, images, signal });
+    const timer = setTimeout(() => {
+      if (!signal.aborted) this.save(t, { ...host("stalled", role), recipients: ["user", "host"] });
+    }, 60000);
+    const result = await this.driver
+      .call({ task: t, role, assignment, images, signal: AbortSignal.any([signal, AbortSignal.timeout(240000)]) })
+      .finally(() => clearTimeout(timer));
     signal.throwIfAborted();
     this.save(t, {
       author: role,
@@ -233,14 +267,18 @@ export class Tasks extends Journal {
   }
   async drive(t: Task, signal: AbortSignal) {
     delete t.error;
-    const lead: StudioRole = "orchestrator";
+    const lead: StudioRole = t.mode === "swarm" ? "coordinator" : "orchestrator";
     while (t.status === "running") {
       signal.throwIfAborted();
       const v = this.store.version(t.session, t.parent);
       assertCurrent(this.store, t.session, t.base, v);
       const ctx = this.context(t, v);
       const valid = ctx.pairs.map((p) => p.light);
-      if (t.phase === "plan") {
+      if (t.mode === "swarm" && t.phase === "plan") {
+        await this.team.plan(t, v, ctx, signal);
+      } else if (t.mode === "swarm" && t.phase === "workers") {
+        await this.team.workers(t, v, ctx, signal);
+      } else if (t.phase === "plan") {
         const r = plan.parse(
           await this.invoke(
             t,
@@ -291,6 +329,7 @@ export class Tasks extends Journal {
               plan: t.plan,
               edits: t.edits,
               checks: output.checks,
+              handoffs: t.lines,
               images: ["before", "after", "references"],
               schema: { decision: "accept | revise | ask", review: "specific finding and next step" },
             },
@@ -303,7 +342,11 @@ export class Tasks extends Journal {
           t.revisions++;
           t.attempt++;
           t.parent = output.id;
-          t.phase = "proposal";
+          t.phase = t.mode === "swarm" ? "workers" : "proposal";
+          if (t.lines)
+            t.lines = t.lines.map((l) =>
+              l.state === "retired" ? l : { role: l.role, assignment: l.assignment, state: "assigned", cycle: 0 },
+            );
           t.instruction = r.review;
           delete t.edits;
         } else t.status = r.decision === "accept" ? "ready" : "needs_review";

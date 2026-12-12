@@ -33,8 +33,13 @@ const driver = new Driver(store, manager, (kind, cwd) => ({
   cwd,
   args: [join(import.meta.dir, "../../apps/sidecar/src/studio/fixtures/agent.mjs"), kind, "studio", log],
 }));
+const swarm = process.argv.includes("--swarm");
 const tasks = new Tasks(store, driver);
 store.bind(store.session(session), "session", {
+  coordinator: { runtime: "antigravity", model: "test-model" },
+  lookdev: { runtime: "codex", model: "test-model" },
+  technical_artist: { runtime: "antigravity", model: "test-model" },
+  verifier: { runtime: "codex", model: "test-model" },
   orchestrator: { runtime: "antigravity", model: "test-model" },
   executor: { runtime: "codex", model: "test-model" },
 });
@@ -48,7 +53,13 @@ async function settle(id: string) {
 }
 for (const goal of ["dim the brightest near lamps", "brighten only the nearest pair"]) {
   const base = store.session(session).baseline!;
-  const input = startSchema.parse({ request: crypto.randomUUID(), mode: "orchestrator", goal, base, confirm: true });
+  const input = startSchema.parse({
+    request: crypto.randomUUID(),
+    mode: swarm ? "swarm" : "orchestrator",
+    goal,
+    base,
+    confirm: true,
+  });
   const { id } = await tasks.start(session, input);
   assert.equal((await tasks.start(session, input)).id, id);
   const pending = await settle(id);
@@ -56,6 +67,14 @@ for (const goal of ["dim the brightest near lamps", "brighten only the nearest p
   tasks.control(session, id, { action: "approve", epoch: pending.epoch });
   const done = await settle(id);
   assert.equal(done.status, "needs_review", done.error);
+  if (swarm) {
+    const events = tasks.events(done);
+    const count = events.filter((e) => e.kind === "call").length;
+    assert.equal(events.filter((e) => e.kind === "return").length, 1);
+    assert.ok(events.find((e) => e.kind === "ask" && e.author === "coordinator"));
+    assert.equal(events.filter((e) => e.kind === "retired").length, 3);
+    console.log({ count, swarm: done.lines?.map((l) => [l.assignment, l.state, l.cycle]) });
+  }
   const next = store.version(session, done.candidate!);
   assert.notEqual(store.version(session, base).pixelHash, next.pixelHash);
   assert.equal(next.changes!.length, 2);
@@ -78,5 +97,9 @@ for (const goal of ["dim the brightest near lamps", "brighten only the nearest p
   if (goal.startsWith("dim")) store.promote(session, base, next.id);
 }
 const logs = readFileSync(log, "utf8");
-assert.ok(logs.includes("担任美术指导") && logs.includes("thread/start") && logs.includes("session/load"));
+assert.ok(
+  logs.includes(swarm ? "担任本轮美术负责人" : "担任美术指导") &&
+    logs.includes("thread/start") &&
+    logs.includes("session/load"),
+);
 db.close();

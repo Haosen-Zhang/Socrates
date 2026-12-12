@@ -1,3 +1,7 @@
+import { streamSSE } from "hono/streaming";
+import { studioWorkers } from "@socrates/core";
+import { directSchema } from "./swarm";
+import type { Task } from "./tasks";
 import { Driver } from "./driver";
 import { Tasks, controlSchema, startSchema } from "./tasks";
 import type { RuntimeManager } from "../runtime/runtime-manager";
@@ -93,6 +97,39 @@ export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
     app.get("/:session/tasks/:id", (c) => {
       const t = tasks.get(c.req.param("session"), c.req.param("id"));
       return c.json({ task: t, events: tasks.events(t) });
+    });
+    app.post("/:session/tasks/:id/direct", async (c) => {
+      const input = directSchema.parse(await c.req.json());
+      await tasks.team.direct(tasks.get<Task>(c.req.param("session"), c.req.param("id")), input);
+      return c.json({ ok: true });
+    });
+    app.post("/:session/tasks/:id/stop", async (c) => {
+      const input = z
+        .object({ role: z.enum(studioWorkers) })
+        .strict()
+        .parse(await c.req.json());
+      tasks.team.stop(tasks.get<Task>(c.req.param("session"), c.req.param("id")), input.role);
+      return c.json({ ok: true });
+    });
+    app.get("/:session/tasks/:id/events", (c) => {
+      const { session, id } = c.req.param();
+      tasks.get(session, id);
+      let cursor = z.coerce
+        .number()
+        .int()
+        .min(0)
+        .parse(c.req.query("after") ?? 0);
+      return streamSSE(c, async (stream) => {
+        while (!stream.aborted) {
+          const task = tasks.get(session, id);
+          for (const event of tasks.events(task, cursor)) {
+            await stream.writeSSE({ id: String(event.seq), event: "studio.event", data: JSON.stringify(event) });
+            cursor = event.seq;
+          }
+          if (task.status !== "running") break;
+          await stream.sleep(300);
+        }
+      });
     });
     app.post("/:session/tasks/:id", async (c) =>
       c.json(tasks.control(c.req.param("session"), c.req.param("id"), controlSchema.parse(await c.req.json()))),

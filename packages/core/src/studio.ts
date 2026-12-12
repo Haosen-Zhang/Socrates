@@ -139,6 +139,12 @@ export interface BoardEvent {
   private?: boolean;
 }
 export interface StudioTask {
+  concurrency?: number;
+  pool?: StudioWorker[];
+  lines?: WorkLine[];
+  budget?: number;
+  calls?: number;
+  retired?: StudioRole[];
   id: string;
   session: string;
   mode: StudioMode;
@@ -155,4 +161,17 @@ export interface StudioTask {
   review?: string;
   error?: string;
   epoch: number;
+}
+
+export const studioWorkers = ["lookdev", "technical_artist", "modeler", "engine_integrator"] as const;
+export type StudioWorker = (typeof studioWorkers)[number];
+export interface WorkLine {
+  role: StudioWorker;
+  assignment: string;
+  state: "assigned" | "running" | "handoff" | "verified" | "returned" | "retired";
+  cycle: number;
+  evidence?: string;
+  edits?: LightingEdit[];
+  feedback?: string;
+  message?: string;
 }

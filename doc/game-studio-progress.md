@@ -24,3 +24,11 @@ G01 [PR #162](https://github.com/Haosen-Zhang/Socrates/pull/162) ad9583d [macOS 
 - 起点 0ba7d18。迁移 042、studio/tasks.ts、driver.ts、journal.ts、candidate.ts、桌面 Runs.tsx。按全局、项目、会话覆盖，冻结本轮角色、模型、计费来源及 Native 成员配置。接入审核后的八份角色说明。每次只分发选定图像和授权范围，Native 工厂禁用通用工具，原计费 broker 保留。外部通过单独官方会话提出结构化方案。无可用模型时拒绝，审批只授权指定副本。
 - bun scripts/studio/loop.ts 真实 Blender，双受控进程检查角色、审图、复核输入，先调暗，再在新基线上提亮最近两灯及对应发光材料。依据空间和关联识别，重新打开、比对几何摘要、相机和其余对象，图片变化，删除临时回执投影后从文件对账，调用次数不变。独立 bun scripts/studio/verify.ts 接受两份工程和 up 或 down。当前提案范围是成对照明，未匹配灯罩或共享材质时拒绝。
 - 定向 464 通过，含 Native 运行时替身流、混合传输、拒绝、缺图、额度、错灯、相机和未改动反例。类型、lint、build、diff 检查通过。Chromium 中英文双行设置、对比和任务历史通过。未验证真实审美、付费模型、IDE 和《潮门》。下一步 G03 编排与团队投影。
+
+G02 [PR #164](https://github.com/Haosen-Zhang/Socrates/pull/164) e6af47f [macOS 全量通过](https://github.com/Haosen-Zhang/Socrates/actions/runs/48976377703)。Linux 1104 / 227 / 6 / 35，无新增失败名称。
+
+## G03 · #165 · codex/g03-studio-swarm
+
+- 起点 6c2b97a。studio/swarm.ts、journal.ts、tasks.ts、routes.ts 和 Team.tsx。按角色选择池与并发、调用次数上限，默认三路。结构化任务并行，技术成员给约束和证据，Lighting 给参数。逐项交 Verifier，退回一次，副本写入仍单路。独立私信在等待审批或工作线完成且有并发余量时可发送。私信单独线程，公开变更走主对话。引擎和建模工具另走 G04–G05 的显式操作。
+- bun scripts/studio/loop.ts --swarm，真实 Blender 与两个受控协议，两轮各 8 次调用，Lighting 与 Tools 并行，退回 Lighting 一次后通过，Coordinator 复核并交人判断。首次脚本尾部误查 Orchestrator 文字，改为按模式断言对应角色后完整重跑。无真实订阅或审美判断。
+- 定向 466 通过，含受控进程时间区间交集、错序、重复、私信、断开后按游标读取、暂停、停止单人、取消与拒绝。Chromium 查看 Board / 独立标签 / Graph，保留草稿，回放无 POST。已修复标签切换时重复 React 键。类型、lint、build、diff 检查通过。下一步真实参数化建模。

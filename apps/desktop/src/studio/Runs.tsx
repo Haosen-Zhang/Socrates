@@ -1,3 +1,4 @@
+import { sidecarFetch, streamSseEvents, type Handshake } from "../transport";
 import { useEffect, useState, useCallback } from "react";
 import type { StudioRole, StudioBinding, StudioTask, StudioConnection, BoardEvent } from "@socrates/core";
 import type { Lang, Draft, Level, Request, View } from "./model";
@@ -169,6 +170,7 @@ export function Connections({
   );
 }
 export function useRuns(
+  hs: Handshake,
   id: string,
   request: Request,
   load: () => Promise<void>,
@@ -195,9 +197,30 @@ export function useRuns(
   }, [refresh, fail]);
   useEffect(() => {
     if (task?.status !== "running") return;
-    const timer = setTimeout(() => void refresh().catch((e) => fail(String(e))), 850);
-    return () => clearTimeout(timer);
-  }, [task, refresh, fail]);
+    const c = new AbortController();
+    const update = async () => {
+      try {
+        const res = await sidecarFetch(hs, "/studio/" + id + "/tasks/" + task.id + "/events?after=" + events.length, {
+          signal: c.signal,
+        });
+        if (!res.ok) throw Error("studio_stream_offline");
+        for await (const event of streamSseEvents(res)) {
+          if (event && !c.signal.aborted) {
+            await refresh();
+            return;
+          }
+        }
+        if (!c.signal.aborted) await refresh();
+      } catch {
+        if (!c.signal.aborted) {
+          await new Promise((ok) => setTimeout(ok, 900));
+          if (!c.signal.aborted) await refresh();
+        }
+      }
+    };
+    void update().catch((e) => fail(String(e)));
+    return () => c.abort();
+  }, [task, events.length, refresh, fail, id, hs]);
   useEffect(() => {
     if (task?.candidate) {
       choose(task.candidate);
