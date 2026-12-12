@@ -522,3 +522,46 @@
 .st-graph .react-flow__edge-textbg {
   fill: var(--mid);
 }
+.st-views {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: 1.45fr 1fr 1fr;
+  align-items: end;
+}
+.st-views img {
+  display: block;
+  width: 100%;
+  border-radius: 11px;
+}
+.st-asset .st-row,
+.st-asset fieldset {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+.st-asset fieldset {
+  border: 0;
+  padding: 0;
+}
+.st-asset label {
+  color: var(--sub);
+  font-size: 12px;
+  flex: 1;
+  min-width: 72px;
+}
+.st .st-asset input {
+  display: block;
+  background: var(--hi);
+  margin-top: 5px;
+  width: 100%;
+  height: 35px;
+}
+.st .st-asset p {
+  color: var(--sub);
+  margin: 8px 0;
+}
+.st .st-inspector details {
+  overflow-wrap: anywhere;
+}

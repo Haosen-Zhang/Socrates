@@ -1,3 +1,6 @@
+import { editor } from "./editor";
+import { join } from "node:path";
+import { Assets, assetFile, buildSchema, suggestSchema } from "./assets";
 import { streamSSE } from "hono/streaming";
 import { studioWorkers } from "@socrates/core";
 import { directSchema } from "./swarm";
@@ -89,7 +92,29 @@ export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
     });
   });
   if (manager) {
-    const tasks = new Tasks(store, new Driver(store, manager));
+    const driver = new Driver(store, manager);
+    const tasks = new Tasks(store, driver);
+    const assets = new Assets(store);
+    app.get("/:session/editor/:version", (c) => {
+      const s = store.session(c.req.param("session"));
+      const v = store.version(s.id, c.req.param("version"));
+      return c.json(editor(join(store.project(s.workspaceId).ws.canonicalPath, v.source)));
+    });
+    app.get("/:session/assets", (c) => c.json(assets.list(c.req.param("session"))));
+    app.post("/:session/assets", async (c) =>
+      c.json(await assets.build(c.req.param("session"), buildSchema.parse(await c.req.json()))),
+    );
+    app.post("/:session/suggest", async (c) =>
+      c.json(await assets.suggest(driver, c.req.param("session"), suggestSchema.parse(await c.req.json()))),
+    );
+    app.get("/:session/assets/:asset/:file", (c) => {
+      const { session, asset, file } = c.req.param();
+      return c.body(new Uint8Array(assetFile(store, assets.get(session, asset), file)), 200, {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": "attachment; filename=" + file,
+        "Cache-Control": "no-store",
+      });
+    });
     app.post("/:session/tasks", async (c) =>
       c.json(await tasks.start(c.req.param("session"), startSchema.parse(await c.req.json()))),
     );

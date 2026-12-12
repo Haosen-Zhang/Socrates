@@ -53,6 +53,12 @@ def describe(o, graph):
     record = dict(name=o.name, type=o.type, selected=o.select_get(),
                   location=values(o.matrix_world.translation), transform=[values(r) for r in o.matrix_world],
                   energy=None, writable=not o.library and not o.override_library)
+    record.update(collections=sorted(c.name for c in o.users_collection), parent=o.parent.name if o.parent else None,
+                  dimensions=values(o.dimensions), bounds=[values(p) for p in o.bound_box],
+                  modifiers=[m.type for m in o.modifiers], data=o.data.name if o.data else None,
+                  instances=o.data.users if o.data else 0,
+                  materials=[dict(name=s.material.name,users=s.material.users,linked=bool(s.material.library))
+                             for s in o.material_slots if s.material])
     if o.type == "LIGHT":
         record.update(energy=o.data.energy, lightType=o.data.type, color=values(o.data.color),
                       writable=record["writable"] and o.data.users==1 and not o.data.library and not o.data.animation_data)
@@ -75,7 +81,10 @@ def snapshot():
     bpy.context.view_layer.update()
     cam = scene.camera
     graph = bpy.context.evaluated_depsgraph_get()
-    return dict(version=bpy.app.version_string, name=scene.name, frame=scene.frame_current,
+    return dict(version=bpy.app.version_string, name=scene.name,units=scene.unit_settings.system,
+                metersPerUnit=scene.unit_settings.scale_length,
+                dependencies=[dict(name=i.name,packed=bool(i.packed_file)) for i in bpy.data.images if i.filepath],
+                frame=scene.frame_current,
                 camera=cam.name, matrix=[values(row) for row in cam.matrix_world],
                 lens=cam.data.lens, exposure=scene.view_settings.exposure,
                 view=scene.view_settings.view_transform,

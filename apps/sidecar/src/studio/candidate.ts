@@ -1,3 +1,4 @@
+import { editor } from "./editor";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import type { LightingEdit, SceneReport, SceneVersion } from "@socrates/core";
@@ -76,6 +77,7 @@ export function assertCurrent(store: StudioStore, session: string, base: string,
   if (s.baseline !== base) throw Error("studio_stale_baseline");
   const root = store.project(s.workspaceId).ws.canonicalPath;
   if (digest(trustedBlend(root, v.source)) !== v.sourceHash) throw Error("studio_source_changed");
+  if (editor(join(root, v.source)).dirty) throw Error("studio_unsaved_changes");
   return store.read(v);
 }
 

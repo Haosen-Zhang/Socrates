@@ -61,6 +61,17 @@ export async function background(dir: string, source: Buffer, job: Record<string
   mkdirSync(dir, { mode: 0o700 });
   writeFileSync(join(dir, "source.blend"), source, { flag: "wx" });
   writeFileSync(join(dir, "job.json"), JSON.stringify({ width: 960, samples: 12, ...job }), { flag: "wx" });
+  await runBlender(dir, "scene.py", signal);
+  const report: SceneReport = JSON.parse(stableRead(join(dir, "report.json"), 16_000_000).toString());
+  const png = stableRead(join(dir, "preview.png"), 10_000_000);
+  if (!png.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) throw Error("studio_render_invalid");
+  return { report, png };
+}
+
+export async function runBlender(dir: string, script: "scene.py" | "lantern.py", signal?: AbortSignal) {
+  const blender = program("blender");
+  if (!blender) throw Error("studio_blender_missing");
+  signal?.throwIfAborted();
   await new Promise<void>((ok, fail) => {
     const child = spawn(
       blender,
@@ -73,7 +84,7 @@ export async function background(dir: string, source: Buffer, job: Record<string
         "--python-exit-code",
         "17",
         "--python",
-        join(import.meta.dir, "scene.py"),
+        join(import.meta.dir, script),
       ],
       {
         cwd: dir,
@@ -105,14 +116,11 @@ export async function background(dir: string, source: Buffer, job: Record<string
             : timeout
               ? "studio_render_timeout"
               : "studio_" +
-                (log.match(/pack_external_dependencies_first|camera_missing|unsafe_target|invalid_patch/)?.[0] ??
-                  "render_failed"),
+                (log.match(
+                  /pack_external_dependencies_first|camera_missing|unsafe_target|invalid_patch|invalid_proportions/,
+                )?.[0] ?? "render_failed"),
         ),
       );
     });
   });
-  const report: SceneReport = JSON.parse(stableRead(join(dir, "report.json"), 16_000_000).toString());
-  const png = stableRead(join(dir, "preview.png"), 10_000_000);
-  if (!png.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) throw Error("studio_render_invalid");
-  return { report, png };
 }
