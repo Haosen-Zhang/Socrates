@@ -40,3 +40,11 @@ G03 [PR #166](https://github.com/Haosen-Zhang/Socrates/pull/166) b6ceeb1。macOS
 - 起点 8f326cd。迁移 043、studio/assets.ts、lantern.py、scene.py、editor.ts 和桌面 Lantern.tsx。直接使用 Blender 4.3 的 bpy、bmesh、内置 FBX 模块。没有打包 GPL 插件或任意 Python 接口。参数建议需要用户单独发起，显示后由用户生成独立副本。保留场景基线、参数、父资产、灰盒、链接实例、材质、三张 PNG、工程、FBX、重导工程与 SHA-256。
 - bun scripts/studio/model.ts 在隔离工程生成 1.45 m 和 1.92 m 两版，改参、并发重试、回执恢复、手改拒绝、重开和空工程回读通过。第二版 2628 顶点、2534 面，底中心原点不动，Z 向上，有 UV、三个材质槽、闭合几何、法线及 UCX 壳，未依赖外部贴图。Chromium 下载 FBX 的摘要与回执一致。额外跑了 bun scripts/studio/loop.ts 检查扩展后的场景差异。
 - 定向 468 通过，冻结安装、类型、lint、build、diff 检查通过。可选 scripts/studio/editor_status.py 在 Blender 后台实际注册、写状态、注销通过。交互式插件、Windows、模型真实建议未验收。后台只处理可信已保存副本，不覆盖用户文件。下一步 G05 使用同一份 FBX。
+
+G04 [PR #168](https://github.com/Haosen-Zhang/Socrates/pull/168) 2e4e150 [macOS 全量通过](https://github.com/Haosen-Zhang/Socrates/actions/runs/48977702584)。Linux 1108 / 227 / 6 / 35，无新增失败名称。
+
+## G05 · #169 · codex/g05-ue-validation
+
+- 起点 6831513。迁移 044。工作台建模页 → engine.ts → 独立 5.5 测试项目 → unreal_editor.py。校验同一份资产摘要，目标命名空间、导入结果、厘米尺寸、轴向、枢轴、材质、碰撞、可见性及相机 PNG。可重试和清理带所有权标记的暂存目录。增加 Windows Studio CI。
+- 定向 471 通过，类型、lint、build 和 diff 检查通过。python3 scripts/studio/test_unreal.py 三项通过。受控协议覆盖成功、缺插件、版本不符、断连、超时、部分成功、重复请求、外来回执和拒绝越界清理。真实资产运行本机脚本正确报告 studio_engine_missing。协议验证通过，UE5 真机未验收。没有伪造 UE 图、PIE 或真实推理证据。
+- Chromium 最终通过 Work 发送一轮 Swarm，使用独立受控外部进程，通过 SSE、私聊隔离、审批与真实 Blender 出图，采用再撤回并核对入库历史。另复查缺引擎禁用状态和 FBX 下载。Tauri 原生操作、IME、真机账号、实际工具和《潮门》复验见[本机验收清单](game-studio-acceptance.md)。后续以 GitHub 实际提交和 Actions 记录为准。

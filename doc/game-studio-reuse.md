@@ -16,3 +16,7 @@
 旧房间由 room-command-service.startDirect / adaptive-hosts 进入 single-agent-runner，execution-runner 的包执行指定 native_ai_sdk。index.ts 的 Native 工厂在模型构造时才读 Provider 密钥。讨论和 multi-agent/coordinator 走 wrapGateway，agent-lifecycle 仍为现有 API 成员检测。不能把一个 CLI 伪装成这些成员，否则规划、摘要、报价可能意外触发付费请求。
 
 显式 Work 场景入口由 index.ts 的鉴权、WorkspaceManager、StudioStore 校验。独立场景会话可无 Provider，选择 Native 时必须有真实 Work 房间和可执行成员。旧 Direct、Team、自动路由等保留其原契约。RuntimeManager 中的两个外部工厂只接受宿主构造的 studio 选项。厂商请求权限时拒绝，模型仅能建议结构化变更，写入由宿主另行处理。
+
+## 引擎接入决定
+
+UE 5.5 固定使用用户已安装的 Epic PythonScriptPlugin、AssetImportTask、StaticMeshEditorSubsystem、EditorActorSubsystem、AutomationLibrary 和独立工程。项目文件只启用测试所需插件。Epic 的安装和许可由用户管理，仓库不分发引擎代码。ForgeMCP、Funplay 和 Unreal MCP 未能在本环境核实 5.5 跨平台工具与自动截图契约，未引入额外服务。TypeScript 侧见 apps/sidecar/src/studio/engine.ts、unreal.ts，编辑器入口见 unreal_editor.py。测试替身仅覆盖协议和失效行为。

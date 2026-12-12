@@ -1,3 +1,4 @@
+import { EngineChecks } from "./engine";
 import { editor } from "./editor";
 import { join } from "node:path";
 import { Assets, assetFile, buildSchema, suggestSchema } from "./assets";
@@ -95,6 +96,25 @@ export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
     const driver = new Driver(store, manager);
     const tasks = new Tasks(store, driver);
     const assets = new Assets(store);
+    const engine = new EngineChecks(store);
+    const consent = z.object({ request: z.uuid(), confirm: z.literal(true) });
+    app.get("/:session/engine", (c) =>
+      c.json({ status: engine.availability(), checks: engine.list(c.req.param("session")) }),
+    );
+    app.post("/:session/engine", async (c) => {
+      const { asset, request } = consent
+        .extend({ asset: z.uuid() })
+        .strict()
+        .parse(await c.req.json());
+      return c.json(engine.start(c.req.param("session"), asset, request));
+    });
+    app.post("/:session/engine/:check", async (c) => {
+      const { action, request } = consent
+        .extend({ action: z.enum(["clean", "retry"]) })
+        .strict()
+        .parse(await c.req.json());
+      return c.json(engine.manage(c.req.param("session"), c.req.param("check"), action, request));
+    });
     app.get("/:session/editor/:version", (c) => {
       const s = store.session(c.req.param("session"));
       const v = store.version(s.id, c.req.param("version"));
