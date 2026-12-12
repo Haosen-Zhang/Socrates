@@ -60,3 +60,9 @@ G04 [PR #168](https://github.com/Haosen-Zhang/Socrates/pull/168) 2e4e150 [macOS 
 - 起点 9575565。37ce879 新增独立消息入口，未打开项目时复用本地托管工作区。沿用角色绑定、任务日志、模型连接、SSE、停止和 Swarm 验证。普通对话只用主模型。Orchestrator 或 Swarm 由用户主动切换。仅显式发送的材料和本会话最近的公开问答进入上下文。会话消息不能审批或渲染，场景修改仍走原版本与审批流程。复用已有 React、Markdown、Lucide、Hono、Zod 与运行时适配器，无新增依赖或迁移。
 - 37ce879 在 Debian 13 全量 1128 通过、6 跳过、227 失败、35 错误。基线 c91e49a 与 9575565 只有文档差异，1119 / 6 / 227 / 35，失败用例名称和次数相同。修正 ES2020 兼容性后定向 494 通过，冻结安装、类型、lint、桌面前端构建和 diff 检查通过。跨平台 CI 见关联 PR。
 - 通过 Chromium、本机 sidecar 和受控子进程复验无项目首发、已有会话、文本附件、流式回复、停止和重连、三种模式、模型缺失、浅色与深色、窄窗。使用自制 Courtyard 和 Blender 4.3.2 验证先对话再导入、拒绝修改与切回对话。测试注入 Tauri 握手，未使用付费 API 或订阅。系统输入法、原生窗口和真实账号见[本机验收清单](game-studio-acceptance.md)。
+
+## 统一工作台、成员会话与工具 · #175 · codex/work-harness
+
+- 起点 7a28cd3。58f572f 接入新图标。550795a 移除桌面旧团队启动与配置，保留历史任务、审批、结算和单成员 Native。Swarm 的任务、成员和图节点进入成员会话。可用成员支持私聊，结束后只读。加入按来源标注的额度和逐次确认的工作区工具。复用 Base UI、React Flow 和 Git Diff View，未增加包依赖或数据库迁移。详见[授权说明](workbench-ui-sources.md)和[本机验收](game-studio-acceptance.md)。
+- Debian 13 冻结安装、定向 531 项、类型、lint、桌面前端构建、diff 检查通过。真实文件读写的 macOS 限定路径与命令沙箱以 GitHub macOS CI 为准，Windows 工作台单独执行。Debian 全量基线为 1128 通过、6 跳过、227 失败、35 错误，含 macOS 原生接口受限等旧问题。对比结果与后续改动见关联 PR。
+- Chromium 以隔离 Tauri 握手、真实 sidecar、受控 CLI 复验深浅色、窄屏、Swarm 导航、成员私信隔离、工具的刷新、批准、拒绝、取消以及 Blender 4.3.2 导入。未发起真实推理。四语 README 使用应用实拍，测试程序提供回复和额度。预览校验 12 个语言跳转和 8 种布局。未验证真实账号、原生交互和 UE5。

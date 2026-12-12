@@ -1,6 +1,18 @@
 # README artwork and captures
 
-The SVGs are original, self-contained illustrations. They use the same local
+The four root READMEs share the [desktop icon](../../../apps/desktop/src-tauri/icons/128x128@2x.png), an original [diagram of the three modes](modes.svg) and four [workbench screenshots](../../../docs/showcase). Capture the main conversation, a member thread, a pending tool request and the rendered Blender scene using an isolated sample project. Use controlled clients for example replies and keep credentials, private projects, and personal paths out of the screenshots.
+
+Run the offline link, language and asset checks from the repository root.
+
+```sh
+bun scripts/readme/preview.mjs --check
+```
+
+For a visual check, run `node scripts/readme/preview.mjs` with Playwright and Chromium installed. Set `SOCRATES_PLAYWRIGHT_MODULE` to Playwright's `index.mjs` if installed elsewhere and `SOCRATES_CHROMIUM` to a local Chromium executable if needed. The script renders each document with Bun Markdown and exercises every language link in a browser. It checks image decoding and horizontal overflow at 1180 and 390 pixels. It writes screenshots and a JSON summary to a temporary directory and prints the path. This approximates GitHub layout locally. Check the final rendering on GitHub as well.
+
+## Earlier room and character examples
+
+The earlier hero, workflow and character SVGs are original, self-contained illustrations. They use the same local
 identity renderer as the application, without external fonts or avatar services.
 
 Regenerate the English and Chinese artwork from the repository root:
@@ -9,7 +21,7 @@ Regenerate the English and Chinese artwork from the repository root:
 bun scripts/readme/generate-assets.ts
 ```
 
-The PNGs show the actual React application with **fictional demonstration data**.
+The PNGs in this folder show the actual React application with **fictional demonstration data**.
 They are not evidence of real model outputs or completed workspace changes.
 Model names identify the illustrative cast, not benchmarked capabilities.
 
@@ -33,8 +45,3 @@ checks identity generation, uploads, persistence and the compact editor layout.
 It writes screenshots here and verification results to
 `output/playwright/personas/`. Restart the fixture before rerunning; it uses
 an in-memory database and a temporary workspace, with no real API credentials.
-
-`scripts/readme/preview.mjs` renders GitHub Markdown output supplied as
-`/tmp/socrates-readme-en.html` and `/tmp/socrates-readme-zh.html`, checks local
-links and image loading, and captures desktop and narrow layouts. Preview HTML
-and visual inspection files stay under `output/playwright/personas/`.

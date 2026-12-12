@@ -1,5 +1,8 @@
 export const WORK_TRANSLATIONS = {
   en: {
+    native_room_list: "Native rooms", native_history: "Previous collaboration",
+    native_work_history: "Review history and resolve pending work here. Start new Orchestrator or Swarm runs in Workbench.",
+    native_one_member: "Choose one member per message. For Orchestrator or Swarm, open Workbench.",
     work_notifications: "Notifications", work_member_added: "Member added to this room", work_member_removed: "Member removed from this room",
     work_no_matching_tasks: "No matching task activity", work_activity_failed: "Task activity could not be loaded. Refresh to try again.",
     work_tools: "Project tools", work_open_project: "Open project folder", work_options: "Options",
@@ -22,6 +25,9 @@ export const WORK_TRANSLATIONS = {
     work_pick_member: "Choose a role to invite", work_no_matches: "No matching roles", work_state_unknown: "Status unavailable",
   },
   "zh-CN": {
+    native_room_list: "Native 房间", native_history: "历史协作",
+    native_work_history: "在这里查看记录或处理未完成任务。新协作请到工作台选择 Orchestrator 或 Swarm。",
+    native_one_member: "Native 房间每次调用一名成员。多人协作请到工作台选择 Orchestrator 或 Swarm。",
     work_notifications: "通知", work_member_added: "成员已加入此房间", work_member_removed: "成员已移除此房间",
     work_no_matching_tasks: "没有匹配的任务活动", work_activity_failed: "暂时无法读取任务活动，请刷新重试。",
     work_tools: "项目工具", work_open_project: "打开项目文件夹", work_options: "更多选项",
@@ -44,6 +50,9 @@ export const WORK_TRANSLATIONS = {
     work_pick_member: "选择要邀请的角色", work_no_matches: "没有匹配的角色", work_state_unknown: "状态未知",
   },
   "zh-TW": {
+    native_room_list: "Native 房間", native_history: "歷史協作",
+    native_work_history: "在這裡查看記錄或處理未完成任務。新協作請到工作台選擇 Orchestrator 或 Swarm。",
+    native_one_member: "Native 房間每次呼叫一名成員。多人協作請到工作台選擇 Orchestrator 或 Swarm。",
     work_notifications: "通知", work_member_added: "成員已加入此房間", work_member_removed: "成員已移除此房間",
     work_no_matching_tasks: "沒有符合的任務活動", work_activity_failed: "暫時無法讀取任務活動，請重新整理重試。",
     work_tools: "專案工具", work_open_project: "開啟專案資料夾", work_options: "更多選項",

@@ -1,8 +1,8 @@
 # AGENTS.md
 
-Socrates 是一个多模型群聊 + 本地协作的桌面 Agent 工作台：把不同厂商的 LLM 拉进同一个房间，按可控的编排策略讨论同一个任务，并能在本地工作区里真正改代码/跑命令。
+Socrates 是面向开发者、技术美术和游戏团队的桌面 AI 工作台。Chat 用于纯讨论。Work 默认进入工作台，直接对话、Orchestrator、Swarm 共用会话、模型与显式工具审批。场景与建模按需开启。工作台经隔离适配器使用 Codex、Antigravity 或绑定到本地房间的 Native 成员。
 
-顶层只有两种房间：**Chat**（1..N Agent 纯讨论，不绑工作区、无工具）与 **Work**（内部 kind=`cowork`，1..N Agent 在工作区协作，有工具/执行）。Work 通过显式策略选择直接处理、讨论或团队协作；团队走「可选讨论 → Manager 工作包 → 审批 → 成员执行 → 可选审核」，支持 Boss 统筹与 Agent 审核（真实生效）。执行内核是自研的 `native_ai_sdk` 运行时，用你在设置里配的 provider key 跑（**Codex 依赖已移除，#77**）。
+新增 Work 协作走 `apps/{desktop,sidecar}/src/studio`。旧房间的 Manager、Squad 与路由模块用于存量任务和协议兼容。不要破坏历史记录、结算、审批和恢复。新建 Native 房间用于单成员执行和工作台绑定。详见 [工作台验收](doc/game-studio-acceptance.md)。
 
 > **架构文档（务必先读）**：`doc/architecture.md`（当前真实架构，含图）、`doc/native-runtime-and-langgraph-roadmap.md`（演进路线：Native Runtime + LangGraph.js）。注意仓库同时有 `doc/`（架构/设计）与 `docs/`（adr、agents 流程）两个目录。
 
@@ -18,7 +18,7 @@ TypeScript 单栈，Bun workspaces，三个包：
 
 关键设计与取舍见 `docs/adr/`（自建、Bun sidecar、MVP 无黑板）；架构/领域/编排细节见 `docs/02`–`docs/04`。
 
-最新 Chat / Work 命令、成员快照和工作包协议见 `doc/chat-work-collaboration-acceptance.md`。成员数量不得代替显式 strategy，普通 @ 文本不得触发调度。
+Chat 与兼容房间的命令、成员快照和工作包协议见 `doc/chat-work-collaboration-acceptance.md`。成员数量不得代替显式 strategy，普通 @ 文本不得触发调度。
 
 ## 开发流程
 

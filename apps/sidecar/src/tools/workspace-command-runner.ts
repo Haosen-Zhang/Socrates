@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ToolContext } from "@socrates/core";
-import { isSecretWorkspacePath } from "../workspace/path-policy";
+import { isSecretWorkspacePath, workspaceSecretSegmentPattern } from "../workspace/path-policy";
 import { WorkspacePathPolicy } from "../workspace/path-policy";
 import { withToolDeadline } from "./tool-deadline";
 
@@ -335,7 +335,7 @@ async function macOsSandboxInvocation(
     ...[...new Set([...runtimeLibraries, ...installedPaths].flatMap(ancestorPaths))].map((path) => `(allow file-read-metadata (literal ${sandboxString(path)}))`),
     // Dynamic secret names remain denied even when project code creates them
     // after the initial scan. Network denial applies to descendants as well.
-    `(deny file-read* file-write* (regex ${sandboxString(`${workspaceRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(.*\\/)?(\\.env|\\.ssh|\\.gnupg|\\.aws|\\.npmrc|\\.pypirc)(/.*)?$`)}))`,
+    `(deny file-read* file-write* (regex ${sandboxString(`${workspaceRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(.*\\/)?${workspaceSecretSegmentPattern(input.executable === "git")}(/.*)?$`)}))`,
     ...secretDenials,
     ...(context.protectedPaths ?? []).flatMap(path => {
       const target = new WorkspacePathPolicy(workspaceRoot).resolveMutationTarget(path).absolutePath;

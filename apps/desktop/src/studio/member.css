@@ -1,0 +1,179 @@
+.st .st-team [role="tabpanel"][inert] {display: none;}
+.st .st-team .st-tabs {
+  border-bottom: 1px solid var(--line);
+  gap: 12px;
+  margin: 4px 0 10px;
+}
+.st .st-team .st-tabs button {
+  background: none;
+  padding: 8px 0;
+  border-radius: 0;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  font-weight: 540;
+}
+.st .st-team .st-tabs button[aria-selected="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.st .st-board-count {
+  margin: 8px 0 14px;
+  font-variant-numeric: tabular-nums;
+}
+.st .st-team-goal {
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.st .st-team-goal strong {
+  white-space: pre-wrap;
+  line-height: 1.45;
+  font-weight: 600;
+}
+.st .st-team h3 {
+  margin: 20px 0 7px;
+  font-size: .93rem;
+}
+.st .st-work-lines h3 small {
+  margin-left: auto;
+  font-weight: 450;
+}
+.st .st-work-lines progress {
+  display: block;
+  appearance: none;
+  overflow: hidden;
+  width: 100%;
+  border-radius: 3px;
+  height: 4px;
+  margin-bottom: 9px;
+}
+.st-work-lines progress::-webkit-progress-bar {background: var(--line);}
+.st-work-lines progress::-webkit-progress-value {background: #51b68c;}
+.st .st-work-lines button {
+  width: 100%;
+  text-align: left;
+  align-items: baseline;
+  line-height: 1.5;
+  padding: 9px 7px;
+}
+.st .st-work-lines button > svg {transform: translateY(2px);}
+.st .st-work-lines button > svg:last-child {margin-left: auto;}
+.st .st-work-lines .st-verified {color: #30a577;}
+.st .st-member-card {
+  width: 100%;
+  padding: 10px;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-align: left;
+  margin-top: 7px;
+}
+.st .st-member-card[aria-pressed="true"] {border-color: var(--accent);}
+.st .st-member-card .pixel-avatar, .st-member-top .pixel-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--low);
+}
+.st .st-member-caption {flex: 1; min-width: 0;}
+.st .st-member-caption strong {font-weight: 600;color: var(--text);}
+.st .st-member-caption small {white-space: nowrap; text-overflow: ellipsis; overflow: hidden;}
+.st .st-member-card > small {max-width: 7em;}
+.st .st-member-stop {
+  font-size: .84rem;
+  margin: 3px 0 6px auto;
+}
+.st .st-board-people button {
+  display: inline;
+  font-size: .86rem;
+  padding: 0 3px;
+  color: var(--accent);
+}
+.st .st-member-thread {
+  padding-top: 0;
+  scroll-padding-top: 68px;
+}
+.st .st-member-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 12px 0;
+  gap: 9px;
+  background: var(--bg);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: .95rem;
+}
+.st .st-member-top strong {color: var(--text);font-weight: 600;}
+.st .st-member-top small {margin-left: auto;}
+.st .st-member-log {
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+.st .st-member-log > small {margin: 0 0 22px;}
+.st .st-member-log .st-question {margin-block: 16px;}
+.st .st-member-entry {
+  margin: 4px 0;
+  color: var(--sub);
+}
+.st .st-member-entry > summary {
+  min-height: 32px;
+  padding: 4px 0;
+  margin: 0;
+  color: var(--sub);
+  font-size: .94rem;
+  line-height: 1.4;
+  font-weight: 500;
+}
+.st .st-member-entry > summary::-webkit-details-marker {display: none;}
+.st .st-member-entry:not([open]) > summary svg:last-of-type {transform: rotate(-90deg);}
+.st .st-member-entry time {
+  font-size: .8rem;
+  color: var(--muted);
+  margin-left: auto;
+  white-space: nowrap;
+}
+.st .st-member-detail {
+  margin: 4px 0 16px 7px;
+  padding-left: 15px;
+  border-left: 1px solid var(--line);
+}
+.st .st-member-detail small {margin-bottom: 4px;}
+.st .st-member-detail button {padding: 6px 4px; color:var(--muted);}
+.st .st-member-log .st-member-detail pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  padding: 12px;
+  font-size: .9rem;
+  background: var(--low);
+  border-radius: 8px;
+  max-height: 350px;
+  overflow: auto;
+}
+.st .st-member-readonly {
+  min-height: 70px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--mid);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: var(--sub);
+  font-size: .96rem;
+  gap: 10px;
+  padding: 12px 20px;
+}
+.st .st-member-footer .st-tools small {flex: 1;}
+.st .st-member-footer > button {
+  margin-bottom: 12px;
+  color: var(--accent);
+  background: var(--tint);
+}
+.st .st-member-thread [role="status"] {font-size: .93rem; color: var(--muted);}

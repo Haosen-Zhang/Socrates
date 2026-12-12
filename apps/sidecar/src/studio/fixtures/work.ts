@@ -44,7 +44,7 @@ export const report: SceneReport = {
     },
   ]),
 };
-export async function controlled() {
+export async function controlled(options: { stateless?: boolean } = {}) {
   const f = await setupCostFlowFixture();
   const { db, directory, workspaces, workspace, roomIds } = f;
   db.query(
@@ -107,11 +107,13 @@ export async function controlled() {
           yield {
             type: "text_delta",
             text: JSON.stringify(
-              req.prompt.includes('"stage":"answer"')
-                ? { answer: "Native conversation response" }
-                : req.prompt.includes('"stage":"plan"')
-                  ? { plan: "test", allowed: ["a1", "a2"] }
-                  : { edits: [{ light: "a1", factor: 1.5 }] },
+              req.prompt.includes('"toolResults":[]')
+                ? { socratesTool: { tool: "list", path: "." } }
+                : req.prompt.includes('"stage":"answer"')
+                  ? { answer: "Native conversation response" }
+                  : req.prompt.includes('"stage":"plan"')
+                    ? { plan: "test", allowed: ["a1", "a2"] }
+                    : { edits: [{ light: "a1", factor: 1.5 }] },
             ),
           };
         },
@@ -121,7 +123,11 @@ export async function controlled() {
   const driver = new Driver(store, manager, (kind, cwd) => ({
     cwd,
     file: process.execPath,
-    args: [join(import.meta.dir, "agent.mjs"), kind, "studio"],
+    args: [
+      join(import.meta.dir, "agent.mjs"),
+      kind,
+      options.stateless && kind === "antigravity" ? "stateless" : "studio",
+    ],
   }));
   const tasks = new Tasks(store, driver),
     s = store.session(session);

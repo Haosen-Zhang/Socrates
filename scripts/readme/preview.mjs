@@ -1,46 +1,129 @@
-// Preview GitHub-rendered HTML saved as /tmp/socrates-readme-{en,zh}.html.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-const { chromium } = await import(process.env.SOCRATES_PLAYWRIGHT_MODULE ?? 'playwright');
-const root=resolve('.'), out=resolve('output/playwright/personas');
-const css=`*{box-sizing:border-box}body{margin:0;background:#fff;color:#1f2328;font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}article{max-width:1012px;margin:24px auto;padding:32px;border:1px solid #d1d9e0;border-radius:8px}h2{font-size:24px;margin:40px 0 16px;padding-bottom:8px;border-bottom:1px solid #d1d9e0}p,ul,table,details{margin:16px 0}li+li{margin-top:8px}a{color:#0969da;text-decoration:none}a:hover{text-decoration:underline}img{max-width:100%;height:auto;border-radius:6px}pre{padding:16px;border-radius:6px;background:#f6f8fa;overflow:auto;font-size:14px;line-height:1.5}code{font-family:ui-monospace,SFMono-Regular,monospace;font-size:85%}p code,li code{background:#eff1f3;padding:2px 5px;border-radius:4px}table{display:block;max-width:100%;overflow:auto;border-collapse:collapse}td,th{padding:10px 16px;border:1px solid #d1d9e0}tr:nth-child(2n){background:#f6f8fa}summary{cursor:pointer}sub{font-size:12px;color:#656d76}hr{border:0;height:1px;background:#d1d9e0;margin:32px 0}@media(max-width:600px){article{margin:0;padding:16px;border:0;border-radius:0}h2{font-size:22px}body{font-size:15px}}`;
-for(const locale of ['en','zh']){
- let html=readFileSync(`/tmp/socrates-readme-${locale}.html`,'utf8');
- html=html.replaceAll('href="README.zh-CN.md"',`href="${pathToFileURL(`${out}/readme-zh.html`)}"`).replaceAll('href="README.md"',`href="${pathToFileURL(`${out}/readme-en.html`)}"`);
- writeFileSync(`${out}/readme-${locale}.html`,`<!doctype html><html lang="${locale==='en'?'en':'zh-CN'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><base href="${pathToFileURL(`${root}/`)}"><title>Socrates — ${locale==='en'?'English':'中文'}</title><style>${css}</style><article>${html}</article></html>`);
-}
-const browser=await chromium.launch({channel:'chrome',headless:true});
-const page=await browser.newPage({viewport:{width:1180,height:950},deviceScaleFactor:1});
-const checks=[];
-try{
- for(const locale of ['en','zh']){
-  for(const width of [1180,390]){
-   await page.setViewportSize({width,height:950});
-   await page.goto(pathToFileURL(`${out}/readme-${locale}.html`).href);
-   await page.evaluate(()=>Promise.all([...document.images].map(img=>img.decode().catch(()=>{}))));
-   const state=await page.evaluate(()=>({images:[...document.images].every(i=>i.complete&&i.naturalWidth>0),overflow:document.documentElement.scrollWidth>innerWidth}));
-   checks.push({locale,width,...state});
-   if(!state.images||state.overflow)throw Error(JSON.stringify(state));
-   await page.screenshot({path:`${out}/readme-${locale}-${width}.png`,fullPage:true});
-   if(width===1180)await page.screenshot({path:`${out}/readme-${locale}-top.png`});
+// Run from the repository root. --check is offline and needs only Bun.
+// A full preview uses Playwright with the bundled Chromium or a local browser.
+import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createRequire } from "node:module";
+
+const pages = new Map([
+  ["en", "README.md"],
+  ["zh-CN", "README.zh-CN.md"],
+  ["zh-TW", "README.zh-TW.md"],
+  ["ja", "README.ja.md"],
+]);
+const checks = [];
+const read = (file) => readFileSync(file, "utf8");
+const images = ["workbench", "member", "tools", "scene"].map((name) => `docs/showcase/${name}.png`);
+const sections = ["start", "modes", "scene", "models"];
+const sources = new Map();
+
+for (const [lang, file] of pages) {
+  const source = read(file);
+  sources.set(lang, source);
+  const links = [...source.matchAll(/(?:href|src)="([^"]+)"|\]\(([^)]+)\)/g)]
+    .map((match) => match[1] ?? match[2])
+    .filter((url) => !/^https?:/.test(url));
+  for (const [other, filename] of pages) {
+    if (lang !== other) assert(links.includes(filename), `${file} has no link to ${filename}`);
   }
- }
- await page.goto(pathToFileURL(`${out}/readme-en.html`).href);
- await page.getByRole('link',{name:'简体中文',exact:true}).first().click();
- checks.push({languageSwitch:await page.locator('html').getAttribute('lang')==='zh-CN'});
- await page.getByRole('link',{name:'English',exact:true}).first().click();
- checks.push({switchBack:await page.locator('html').getAttribute('lang')==='en'});
- for(const name of ['hero-en','hero-zh-CN','personas-en','personas-zh-CN','workflow-en']){
-  await page.setViewportSize({width:1600,height:name.startsWith('hero')?740:name.startsWith('personas')?630:290});
-  await page.goto(pathToFileURL(`${root}/doc/assets/readme/${name}.svg`).href);
-  await page.screenshot({path:`${out}/${name}.png`});
- }
- for(const file of ['README.md','README.zh-CN.md']){
-  const source=readFileSync(file,'utf8');
-  const links=[...source.matchAll(/(?:href|src)="([^"]+)"|\]\(([^)]+)\)/g)].map(m=>m[1]??m[2]).filter(s=>!/^https?:|^#/.test(s));
-  const missing=links.filter(s=>!existsSync(resolve(root,s.split('#')[0])));
-  checks.push({file,localLinks:links.length,missing});if(missing.length)throw Error(missing.join(', '));
- }
- writeFileSync(`${out}/readme-checks.json`,JSON.stringify(checks,null,2));console.log(JSON.stringify(checks,null,2));
-}finally{await browser.close();}
+  for (const image of images) assert(source.includes(`src="${image}"`), `${file} omits ${image}`);
+  for (const id of sections) assert(links.includes("#" + id), `${file} omits #${id}`);
+  for (const link of links) {
+    const [target, anchor] = link.split("#");
+    if (target) assert(existsSync(target), `${file} → ${target} is missing`);
+    if (!anchor) continue;
+    const content = target ? read(target) : source;
+    const headings = [...content.matchAll(/^#{1,6} (.*)$/gm)].map((match) =>
+      match[1]
+        .trim()
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N} _-]/gu, "")
+        .replaceAll(" ", "-"),
+    );
+    assert(content.includes(`name="${anchor}"`) || headings.includes(anchor), `${file} → ${link} is missing`);
+  }
+  checks.push({ file, localLinks: links.length });
+}
+
+if (process.argv.includes("--check")) {
+  console.table(checks);
+  process.exit(0);
+}
+
+const { chromium } = process.env.SOCRATES_PLAYWRIGHT_MODULE
+  ? await import(process.env.SOCRATES_PLAYWRIGHT_MODULE)
+  : createRequire(import.meta.url)("playwright");
+const out = mkdtempSync(join(tmpdir(), "socrates-readme-"));
+const origin = "http://127.0.0.1/";
+const preview = (lang) => origin + pages.get(lang);
+const responses = new Map();
+for (const path of [...images, "apps/desktop/src-tauri/icons/128x128@2x.png", "doc/assets/readme/modes.svg"]) {
+  responses.set(origin + path, { path });
+}
+const css = `
+  * {box-sizing:border-box}
+  body {margin:0;background:#fff;color:#1f2328;font:16px/1.55 system-ui,sans-serif}
+  article {max-width:1012px;margin:24px auto;padding:32px;border:1px solid #d1d9e0;border-radius:8px;overflow-wrap:anywhere}
+  h1,h2 {line-height:1.25;margin:24px 0 16px;padding-bottom:8px;border-bottom:1px solid #d1d9e0}
+  a {color:#0969da;text-decoration:none}
+  img {max-width:100%;height:auto}
+  pre,kbd,code {background:#f6f8fa;border-radius:6px;font:14px/1.5 monospace}
+  pre {overflow:auto;padding:16px}
+  table {display:block;max-width:100%;overflow:auto;border-collapse:collapse}
+  td {padding:10px 16px;border:1px solid #d1d9e0}
+  summary {cursor:pointer}
+  blockquote {margin:0;padding:0 1em;border-left:4px solid #d1d9e0}
+  sub,blockquote {color:#59636e}
+  details {margin:16px 0}
+  @media(max-width:600px) {article{margin:0;padding:16px;border:0}}
+`;
+for (const [lang, input] of sources) {
+  const html = execFileSync("bun", ["-e", "console.log(Bun.markdown.html(await Bun.stdin.text()))"], {
+    input,
+    encoding: "utf8",
+  });
+  responses.set(preview(lang), {
+    contentType: "text/html; charset=utf-8",
+    body: `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Socrates · ${lang}</title><style>${css}</style><article>${html}</article></html>`,
+  });
+}
+
+const browser = await chromium.launch({ executablePath: process.env.SOCRATES_CHROMIUM, headless: true });
+try {
+  const page = await browser.newPage();
+  // All loads resolve in process. No HTTP server or third-party requests.
+  await page.route("**/*", (route) => {
+    const response = responses.get(route.request().url());
+    return response ? route.fulfill(response) : route.abort();
+  });
+  for (const lang of pages.keys()) {
+    for (const width of [1180, 390]) {
+      await page.setViewportSize({ width, height: 950 });
+      await page.goto(preview(lang));
+      const status = await page.evaluate(async () => {
+        await Promise.all(Array.from(document.images, (image) => image.decode()));
+        return { images: document.images.length, overflow: document.documentElement.scrollWidth > innerWidth };
+      });
+      assert(!status.overflow && status.images >= images.length, `${lang} · ${width}px: ${JSON.stringify(status)}`);
+      checks.push({ lang, width, ...status });
+      await page.screenshot({ path: join(out, lang + "-" + width + ".png"), fullPage: true });
+      if (width === 1180) await page.screenshot({ path: join(out, lang + "-top.png") });
+    }
+    for (const target of pages.keys()) {
+      if (target === lang) continue;
+      await page.goto(preview(lang));
+      await page
+        .locator(`a[href="${pages.get(target)}"]`)
+        .first()
+        .click();
+      assert.equal(await page.locator("html").getAttribute("lang"), target);
+    }
+  }
+  writeFileSync(join(out, "checks.json"), JSON.stringify(checks, null, 2));
+  console.table(checks);
+  console.log(out);
+} finally {
+  await browser.close();
+}

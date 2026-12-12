@@ -1,3 +1,4 @@
+import { isLegacyWorkRoom } from "../work/nativeRoom";
 import { useEffect, useRef, useState } from "react";
 import { useStorePick } from "../selectors";
 import { useT } from "../store";
@@ -106,7 +107,7 @@ export function SidebarEntityMenu({
           {t("reveal_in_finder")}
         </button>
       )}
-      {menu.kind === "session" && "kind" in entity && entity.kind === "cowork" && (
+      {menu.kind === "session" && "kind" in entity && entity.kind === "cowork" && !isLegacyWorkRoom(entity) && (
         <button
           className={item}
           onClick={() => {

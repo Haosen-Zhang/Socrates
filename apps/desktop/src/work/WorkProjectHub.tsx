@@ -10,7 +10,6 @@ import FlightRecorderPanel from "../flight-recorder/FlightRecorderPanel";
 import { ProjectMemoryPanel } from "../project-memory/ProjectMemoryPanel";
 import ArenaPanel from "../arena/ArenaPanel";
 import InboxPanel from "../work-interactions/InboxPanel";
-import SquadsPanel from "../squads/SquadsPanel";
 import WorkItemsPanel from "../work-items/WorkItemsPanel";
 import "./work.css";
 
@@ -64,7 +63,7 @@ function ActivityDetail({handshake, selected, open, revision, onClose, onOpenRoo
 export default memo(function WorkProjectHub({workspaceId,context,onOpenRoom,onChangeContext}: {workspaceId:string|null;context:WorkContext;onOpenRoom:()=>void;onChangeContext:(context:WorkContext)=>void}) {
   const {sessions,handshake,selectAgentSession}=useStorePick(...WORK_PROJECT_KEYS);
   const t=useT();
-  const [showHistory,setShowHistory]=useState(false),[assignmentSquad,setAssignmentSquad]=useState<string|null>(null);
+  const [showHistory,setShowHistory]=useState(false);
   const rooms=useMemo(()=>projectRoomIds(sessions,workspaceId),[sessions,workspaceId]);
   const roomKey=JSON.stringify(rooms);
   const [rows,setRows]=useState<WorkActivityRecord[]>([]),[error,setError]=useState(""),[loading,setLoading]=useState(true);
@@ -98,8 +97,7 @@ export default memo(function WorkProjectHub({workspaceId,context,onOpenRoom,onCh
       <label>{t("work_room")} <select className="pixel-input p-2" value={featureRoom?.id ?? ""} onChange={event=>setProjectRoom(event.target.value)}>{availableRooms.map(room=><option key={room.id} value={room.id}>{room.title}</option>)}</select></label>
       {!featureRoom ? <EmptyState title={t("work_choose_project")} description={t("work_choose_project_hint")}/> : context === "memory" ? <ProjectMemoryPanel key={featureRoom.id} roomId={featureRoom.id}/> : handshake && <ArenaPanel key={featureRoom.id} roomId={featureRoom.id} handshake={handshake}/>}
     </ObjectPage></div>}
-    {context === "squads" && handshake && <SquadsPanel workspaceId={workspaceId} handshake={handshake} onOpenRoom={onOpenRoom} onAssign={id=>{setAssignmentSquad(id);setShowHistory(false);onChangeContext("tasks");}}/> }
-    {context === "tasks" && !showHistory && handshake && <WorkItemsPanel workspaceId={workspaceId} handshake={handshake} onOpenRoom={onOpenRoom} onHistory={()=>setShowHistory(true)} initialSquad={assignmentSquad} onConsumeSquad={()=>setAssignmentSquad(null)}/>}
+    {context === "tasks" && !showHistory && handshake && <WorkItemsPanel workspaceId={workspaceId} handshake={handshake} onOpenRoom={onOpenRoom} onHistory={()=>setShowHistory(true)}/>}
     <div className="work-project-hub" data-work-task-list aria-busy={loading} style={context !== "tasks" || !showHistory ? {display:"none"} : undefined} inert={context !== "tasks" || !showHistory ? true : undefined}>
     <button className="pixel-button px-3 py-2" onClick={()=>setShowHistory(false)}>{t("work_tasks")}</button>
     <ObjectPage title={t("work_recent_tasks")} description={t("work_recent_hint")} actions={<Tooltip label={t("work_refresh")}><button type="button" className="pixel-button px-3 py-2" onClick={()=>setRefresh(value=>value+1)}>{t("work_refresh")}</button></Tooltip>}>

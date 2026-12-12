@@ -1,8 +1,11 @@
+import { ToolActivity, type ToolProps } from "./ToolActivity";
+import { MemberAvatar } from "./MemberConversation";
+import { modelName } from "./model";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowUpRight, Check, Copy, RotateCcw } from "lucide-react";
-import type { StudioTask } from "@socrates/core";
+import type { StudioTask, StudioRole } from "@socrates/core";
 import { MD_COMPONENTS } from "../markdownLink";
 import { type Lang, notice } from "./model";
 import { active, Summary } from "./Runs";
@@ -50,7 +53,8 @@ function progress(task: StudioTask, t: Lang) {
   if (task.phase === "execute") return t("执行者正在处理", "Executor working");
   return t("正在回复", "Responding");
 }
-type Props = {
+type Props = ToolProps & {
+  openWorker: (task: StudioTask, role: StudioRole) => void;
   list: StudioTask[];
   t: Lang;
   partial: string;
@@ -59,7 +63,19 @@ type Props = {
   restore: (task: StudioTask) => void;
   inspect: (id: string) => void;
 };
-export function Conversation({ list, t, partial, busy, send, restore, inspect }: Props) {
+export function Conversation({
+  list,
+  t,
+  partial,
+  busy,
+  send,
+  restore,
+  inspect,
+  openWorker,
+  request,
+  project,
+  refresh,
+}: Props) {
   const end = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const current = list[0];
@@ -113,6 +129,24 @@ export function Conversation({ list, t, partial, busy, send, restore, inspect }:
                   {turn.mode === "swarm" ? "Swarm" : t("记录", "Activity")} <ArrowUpRight size={13} />
                 </button>
               </div>
+              {turn.mode === "swarm" && turn.lines?.length ? (
+                <div className="st-workers">
+                  {turn.lines.map((line) => (
+                    <button
+                      key={line.role}
+                      onClick={() => openWorker(turn, line.role)}
+                      disabled={!!current && active(current) && current.id !== turn.id}
+                    >
+                      <MemberAvatar role={line.role} t={t} size={19} />
+                      {modelName(line.role, t)}
+                      <ArrowUpRight size={12} />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {turn.toolSteps?.map((step) => (
+                <ToolActivity key={step.id} {...{ turn, step, t, request, project, refresh }} />
+              ))}
               {text ? (
                 <>
                   <Answer text={text} />
@@ -120,7 +154,7 @@ export function Conversation({ list, t, partial, busy, send, restore, inspect }:
                 </>
               ) : turn.error ? (
                 <p role="alert">{notice(turn.error, t)}</p>
-              ) : inFlight ? (
+              ) : turn.toolSteps?.some((s) => s.status === "pending" || s.status === "running") ? null : inFlight ? (
                 <div className="st-streaming">{inFlight}</div>
               ) : (
                 <p role="status">{progress(turn, t)}</p>

@@ -1,4 +1,5 @@
 import { StudioComposer } from "./StudioComposer";
+import { MemberConversation } from "./MemberConversation";
 import { Conversation } from "./Conversation";
 import { Lantern, Editor } from "./Lantern";
 import { Team } from "./Team";
@@ -8,6 +9,7 @@ import {
   type StudioWorker,
   type StudioTask,
   type StudioSession,
+  type StudioRole,
   type StudioTurnMode,
 } from "@socrates/core";
 import { Connections, Summary, active, Log, useRuns } from "./Runs";
@@ -339,6 +341,9 @@ function Session({
     onNavigate();
   }
   const { task, events, control, refresh, list, partial } = useRuns(hs, id, request, load, choose, fail);
+  const [member, openMember] = useState<{ taskId: string; role: StudioRole }>();
+  const person =
+    member && task?.mode === "swarm" && member.taskId === task.id && task.roles[member.role] ? member.role : undefined;
   const [selectedPool, pick] = useState<StudioWorker[]>(["lookdev", "technical_artist"]);
   const [concurrency, threads] = useState(3),
     [budget, setBudget] = useState(32);
@@ -366,6 +371,7 @@ function Session({
     versions.find((v) => v.id === picked?.parent) ??
     (picked !== base ? base : versions.filter((v) => v !== picked).slice(-1)[0]);
   const select = (v: SceneVersion) => {
+    openMember(undefined);
     model(false);
     importPanel(false);
     update({ target: "scene" });
@@ -423,11 +429,16 @@ function Session({
     const warning = conversation
       ? [
           recipients,
-          mode === "swarm"
-            ? t("本轮最多调用 ", "Call limit: ") + budget
-            : mode === "orchestrator"
-              ? t("本轮计划调用模型 3 次。", "This turn uses three model calls.")
-              : t("本轮调用主模型 1 次。", "This turn calls the selected model once."),
+          draft.workspaceTools
+            ? t(
+                "工作区工具逐项审批。批准后会将结果交给请求模型，可能经协作报告传给本轮其他成员。最多调用 ",
+                "Each tool needs approval. Results go to the requesting model and may appear in reports to the team. Call limit: ",
+              ) + budget
+            : mode === "swarm"
+              ? t("本轮最多调用 ", "Call limit: ") + budget
+              : mode === "orchestrator"
+                ? t("本轮计划调用模型 3 次。", "This turn uses three model calls.")
+                : t("本轮调用主模型 1 次。", "This turn calls the selected model once."),
           t(
             "将发送本条消息、最近的公开对话和本次附件，可能消耗订阅或 API 额度。继续吗？",
             "Send this message, recent public turns and selected attachments? Subscription or API charges may apply.",
@@ -471,6 +482,7 @@ function Session({
     });
   };
   function switchTarget(scene: boolean) {
+    openMember(undefined);
     update({ target: scene ? "scene" : "conversation" });
     remember("studio-view." + id, scene ? "scene" : "conversation");
     model(false);
@@ -478,6 +490,7 @@ function Session({
     fail("");
   }
   function inspect(id: string) {
+    openMember(undefined);
     configure(false);
     tab("overview");
     enlarge(false);
@@ -673,23 +686,30 @@ function Session({
     <>
       {task && (
         <>
-          <div className="st-inspector">
-            <select
-              disabled={running}
-              aria-label="Task"
-              value={task.id}
-              onChange={(e) => void refresh(e.target.value).catch((e) => fail(String(e)))}
-            >
-              {list.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.goal.slice(0, 40)}
-                </option>
-              ))}
-            </select>
-          </div>
+          {list.length > 1 && (
+            <div className="st-inspector">
+              <select
+                disabled={running}
+                aria-label={t("切换任务", "Switch task")}
+                value={task.id}
+                onChange={(e) => inspect(e.target.value)}
+              >
+                {list.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.goal.slice(0, 40)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {task.mode === "swarm" ? (
             <Team
               key={task.id}
+              selected={person}
+              openMember={(role) => {
+                openMember({ taskId: task.id, role });
+                if (narrow) tab("closed");
+              }}
               {...{ t, task, events, request, refresh }}
               jump={(id) => {
                 const version = versions.find((v) => v.id === id);
@@ -767,7 +787,7 @@ function Session({
           }}
         >
           {onCancel && <button onClick={onCancel}>{t("取消", "Cancel")}</button>}
-          {base ? (
+          {person ? null : base ? (
             <div className="st-row st-target">
               <button aria-pressed={conversation} disabled={running} onClick={() => switchTarget(false)}>
                 <MessageSquare size={15} />
@@ -793,14 +813,14 @@ function Session({
               </button>
             )
           )}
-          {base && !conversation && (
+          {!person && base && !conversation && (
             <button aria-pressed={modeling} onClick={() => model(!modeling)}>
               <Box size={16} />
               {t("建模", "Modeling")}
             </button>
           )}
           <div className="st-row">
-            {base && !conversation && (
+            {!person && base && !conversation && (
               <button
                 disabled={!history[0] || busy}
                 title={t("撤回采用", "Undo adoption")}
@@ -835,90 +855,110 @@ function Session({
             </button>
           </div>
         </StudioHeader>
-        <div className="st-talk" key={conversation ? "dialogue" : "scene"}>
-          {importing && !base && (
-            <div className="st-inline-import">
-              <div className="st-row">
-                <h3>{t("导入 Blender 场景", "Import Blender scene")}</h3>
-                <button title={t("关闭", "Close")} onClick={() => importPanel(false)}>
-                  <X size={16} />
-                </button>
-              </div>
-              {importForm}
-            </div>
-          )}
-          {conversation ? (
-            messages.length ? (
-              <Conversation
-                list={messages}
-                {...{ t, partial, busy, restore, inspect }}
-                send={(a) => void attempt(() => control(a))}
-              />
-            ) : (
-              !importing && (
-                <div className="st-blank st-intro">
-                  <SceneMark />
-                  <h2>{t("今天想做什么？", "What would you like to work on?")}</h2>
-                  <p>
-                    {t(
-                      "直接提问、讨论想法，或邀请多个模型一起工作。",
-                      "Ask a question, explore an idea or work with several models.",
-                    )}
-                  </p>
-                  {!id && (
-                    <SceneStart
-                      {...{ workspace, title, room, setRoom, setTitle, onProject, onNewRoom, t, busy, fail }}
-                      start={() => void attempt(() => startSession("none"))}
-                    />
-                  )}
+        {person && task ? (
+          <MemberConversation
+            key={task.id + person}
+            {...{ task, events, t, request, refresh }}
+            role={person}
+            back={() => openMember(undefined)}
+          />
+        ) : (
+          <>
+            <div className="st-talk" key={conversation ? "dialogue" : "scene"}>
+              {importing && !base && (
+                <div className="st-inline-import">
+                  <div className="st-row">
+                    <h3>{t("导入 Blender 场景", "Import Blender scene")}</h3>
+                    <button title={t("关闭", "Close")} onClick={() => importPanel(false)}>
+                      <X size={16} />
+                    </button>
+                  </div>
+                  {importForm}
                 </div>
-              )
-            )
-          ) : modeling && base ? (
-            <Lantern {...{ hs, t, id, request }} base={base.id} mode={draft.mode} goal={draft.text} />
-          ) : picked ? (
-            <>
-              <div className="st-caption">
-                <span className="st-dot" /> Blender · {t("后台渲染", "Background render")}
-              </div>
-              <Art
-                key={picked.id}
-                {...{ hs, t, prev }}
-                busy={busy || running}
-                session={id}
-                v={picked}
-                region={draft.region}
-                mark={(region) => update({ region })}
-                isBase={base === picked}
-                adopt={() => void attempt(() => adopt(picked))}
-              />
-              {sceneTask && <Summary task={sceneTask} {...{ t, busy }} send={(a) => void attempt(() => control(a))} />}
-            </>
-          ) : null}
-        </div>
-        <StudioComposer
-          {...{
-            hs,
-            id,
-            t,
-            mode,
-            lead,
-            conversation,
-            busy,
-            running,
-            canSend,
-            limit,
-            cap,
-            draft,
-            update,
-            error,
-            fail,
-            submit,
-            showSettings,
-          }}
-          attach={(file) => void attempt(() => attach(file))}
-          stop={() => void attempt(() => control("cancel"))}
-        />
+              )}
+              {conversation ? (
+                messages.length ? (
+                  <Conversation
+                    list={messages}
+                    {...{ t, partial, busy, restore, inspect, request, refresh }}
+                    project={useStore.getState().workspaces.find((w) => w.id === workspace)?.displayPath ?? workspace}
+                    openWorker={(turn, role) => {
+                      if (!running || task?.id === turn.id) {
+                        openMember({ taskId: turn.id, role });
+                        if (task?.id !== turn.id) void refresh(turn.id).catch((e) => fail(String(e)));
+                      }
+                    }}
+                    send={(a) => void attempt(() => control(a))}
+                  />
+                ) : (
+                  !importing && (
+                    <div className="st-blank st-intro">
+                      <SceneMark />
+                      <h2>{t("今天想做什么？", "What would you like to work on?")}</h2>
+                      <p>
+                        {t(
+                          "直接提问、讨论想法，或邀请多个模型一起工作。",
+                          "Ask a question, explore an idea or work with several models.",
+                        )}
+                      </p>
+                      {!id && (
+                        <SceneStart
+                          {...{ workspace, title, room, setRoom, setTitle, onProject, onNewRoom, t, busy, fail }}
+                          start={() => void attempt(() => startSession("none"))}
+                        />
+                      )}
+                    </div>
+                  )
+                )
+              ) : modeling && base ? (
+                <Lantern {...{ hs, t, id, request }} base={base.id} mode={draft.mode} goal={draft.text} />
+              ) : picked ? (
+                <>
+                  <div className="st-caption">
+                    <span className="st-dot" /> Blender · {t("后台渲染", "Background render")}
+                  </div>
+                  <Art
+                    key={picked.id}
+                    {...{ hs, t, prev }}
+                    busy={busy || running}
+                    session={id}
+                    v={picked}
+                    region={draft.region}
+                    mark={(region) => update({ region })}
+                    isBase={base === picked}
+                    adopt={() => void attempt(() => adopt(picked))}
+                  />
+                  {sceneTask && (
+                    <Summary task={sceneTask} {...{ t, busy }} send={(a) => void attempt(() => control(a))} />
+                  )}
+                </>
+              ) : null}
+            </div>
+            <StudioComposer
+              {...{
+                hs,
+                id,
+                t,
+                mode,
+                lead,
+                conversation,
+                busy,
+                running,
+                canSend,
+                limit,
+                cap,
+                draft,
+                update,
+                error,
+                fail,
+                submit,
+                showSettings,
+              }}
+              attach={(file) => void attempt(() => attach(file))}
+              stop={() => void attempt(() => control("cancel"))}
+            />
+          </>
+        )}
       </main>
       {!wide && pane !== "closed" && paneVisible && (
         <>
@@ -930,7 +970,7 @@ function Session({
               mode={pane}
               overview={
                 <>
-                  {(picked || task) && (
+                  {(picked || task) && (settings || !conversation) && (
                     <div className="st-row st-switch">
                       <button aria-pressed={!settings} onClick={() => configure(false)}>
                         {conversation ? t("协作", "Activity") : t("场景", "Scene")}

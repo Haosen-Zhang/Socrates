@@ -2,6 +2,7 @@ import { studioWorkers, type StudioRole, type WorkLine, type StudioWorker, type 
 import { z } from "zod";
 import type { Task, Tasks } from "./tasks";
 import { patch } from "./candidate";
+import { interruptTools } from "./tool-loop";
 
 const text = z.string().trim().min(1).max(3000);
 const dispatch = z
@@ -228,6 +229,8 @@ export class Team {
       workId: role,
     });
     live.abort.get(role)?.abort();
+    this.chats.get(t.id + "/" + role)?.abort();
+    interruptTools({ ...live.t, toolSteps: live.t.toolSteps?.filter((step) => step.role === role) });
     line.state = "retired";
     (live.t.retired ??= []).push(role);
     this.host.save(live.t, { kind: "retired", author: "host", recipients: [role], text: line.assignment });
@@ -237,26 +240,43 @@ export class Team {
   }
   async direct(t: Task, input: z.infer<typeof directSchema>) {
     const { request, role, text } = input;
+    const snapshot = this.host.get<Task>(t.session, t.id);
+    if (snapshot.epoch !== t.epoch) throw Error("studio_task_changed");
+    t = snapshot;
+    const line = t.lines?.find((item) => item.role === role);
     if (
       !t.roles[role] ||
       t.mode !== "swarm" ||
+      (role !== "verifier" && (!line || line.state === "retired")) ||
       !["running", "approval"].includes(t.status) ||
       t.retired?.includes(role)
     )
       throw Error("studio_member_idle");
     const key = t.id + "/" + role;
-    if (this.host.events(t).some((e) => e.eventKey === request)) return;
+    const events = this.host.events(t);
+    const previous = events.find((event) => event.eventKey === request);
+    if (previous) {
+      if (
+        !previous.private ||
+        previous.kind !== "direct" ||
+        previous.author !== "user" ||
+        previous.recipients[0] !== role ||
+        previous.text !== text
+      )
+        throw Error("studio_request_conflict");
+      if (events.some((event) => event.private && event.kind === "reply" && event.replyTo === request)) return;
+      throw Error("studio_private_unconfirmed");
+    }
     const active = this.live.get(t.id);
     const chats = Array.from(this.chats.keys()).filter((k) => k.startsWith(t.id + "/")).length;
-    if (this.chats.has(key) || chats + (active?.abort.size ?? 0) >= (t.concurrency ?? 3))
-      throw Error("studio_member_busy");
+    // Reserve worker slots across handoffs and retries. Private messages use
+    // an independent runtime thread and must not take the verifier's last slot.
+    const reserved = active
+      ? Math.max(1, active.t.lines?.filter((l) => !["verified", "retired"].includes(l.state)).length ?? 0)
+      : 0;
+    if (this.chats.has(key) || chats + reserved >= (t.concurrency ?? 3)) throw Error("studio_member_busy");
     if (t.status === "running") {
-      if (
-        !active ||
-        active.t.epoch !== t.epoch ||
-        !active.t.lines?.some((l) => l.role === role && l.state === "verified") ||
-        (t.concurrency ?? 3) < 2
-      )
+      if (!active || active.t.epoch !== t.epoch || active.t.phase !== "workers" || line?.state === "assigned")
         throw Error("studio_member_busy");
       t = active.t;
     }
@@ -275,7 +295,27 @@ export class Team {
           stage: "direct",
           text,
           goal: t.goal,
-          context: t.lines?.find((l) => l.role === role)?.evidence,
+          assignment: line?.assignment,
+          context: line?.evidence,
+          // Native turns have no external thread to resume. Never replay
+          // a failed message, another worker's private history, or board chatter.
+          history:
+            t.roles[role]?.runtime === "native_ai_sdk"
+              ? events
+                  .filter((event) => event.private && event.kind === "reply" && event.author === role)
+                  .slice(-4)
+                  .flatMap((reply) => {
+                    const sent = events.find(
+                      (event) =>
+                        event.private &&
+                        event.kind === "direct" &&
+                        event.author === "user" &&
+                        event.recipients[0] === role &&
+                        event.eventKey === reply.replyTo,
+                    );
+                    return sent ? [{ question: sent.text, answer: reply.text }] : [];
+                  })
+              : undefined,
           schema: { reply: "private answer only" },
         },
       });
@@ -301,6 +341,7 @@ export class Team {
 }
 
 export function retire(t: Task, host: Tasks) {
+  host.team.cancel(t.id);
   for (const role of Object.keys(t.roles) as StudioRole[]) {
     if (role === "coordinator" || t.retired?.includes(role)) continue;
     (t.retired ??= []).push(role);

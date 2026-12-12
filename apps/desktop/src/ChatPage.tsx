@@ -4,7 +4,7 @@ import {taskResumeAction} from "./workPackageRecovery";
 import SessionMessageAuthor from "./SessionMessageAuthor";
 import RoomTimeline from "./RoomTimeline";
 import RoomVerificationPanel from "./RoomVerificationPanel";
-import RoutingPolicyEditor from "./routing/RoutingPolicyEditor";
+import { isLegacyWorkRoom } from "./work/nativeRoom";
 import type { SettingsSection } from "./settings/settingsOverlay";
 import { hasOpenNestedDialog } from "./dialog/dialogLayer";
 import AgentEditor from "./AgentEditor";
@@ -54,7 +54,7 @@ import { projectPublicReasoning, projectToolActivities, toolActivityId } from ".
 import { approvalModeOptions } from "./approvalPolicyUi";
 import ApprovalPolicySegmented from "./ApprovalPolicySegmented";
 import { agentRunErrorKey } from "./agentRunErrorUi";
-import { canEditCollaboration, collaborationStrategyOptions, createCollaborationDraft } from "./collaborationSettingsUi";
+import { createCollaborationDraft } from "./collaborationSettingsUi";
 import { useRoomStatus } from "./useRoomStatus";
 import WindowRoomToolbar from "./window/WindowRoomToolbar";
 import { clampPanelSize } from "./layout/panelResize";
@@ -336,7 +336,17 @@ function ArchivedRoomNotice({session}: {session: ConversationSession}) {
   return <div role="status" className="mx-4 mt-3 flex items-center gap-3 text-xs text-neutral-600"><span>{t("room_archived_notice")}</span><button type="button" className="pixel-button px-2 py-1" onClick={()=>void archiveSession(session.id,false)}>{t("unarchive")}</button></div>;
 }
 
-function SingleAgentSession({ chrome }: { chrome: RoomChromeControls }) {
+function OpenWorkbench({ onOpen }: { onOpen: () => void }) {
+  const t = useT();
+  return <footer className="wb-room-history">
+    <span>{t("native_work_history")}</span>
+    <button className="wb-control" onClick={onOpen}>{t("work_studio")} ↗</button>
+  </footer>;
+}
+
+type SessionViewProps = { chrome: RoomChromeControls; onWorkbench: () => void };
+
+function SingleAgentSession({ chrome, onWorkbench }: SessionViewProps) {
   const {
     sessions, currentSessionId, sessionMessages, agentEvents, agentStreamText, pendingApprovals,
     agentRunning, activeAgentRunId, agentError, agentCapabilities, updateApprovalPolicy, decideAgentApproval, cancelAgentRun, rewindSessionTo, continueAgentRun, multiStreamAgentId, workspaces, adaptiveCommandId,
@@ -378,9 +388,9 @@ function SingleAgentSession({ chrome }: { chrome: RoomChromeControls }) {
   ));
   const liveReasoningSummaries = reasoningSummaries.filter((summary) => summary.id === "live-reasoning-summary");
   const streamingText = agentStreamText;
-  const strategy = session?.collaboration.strategy ?? "single";
+  const history = session && isLegacyWorkRoom(session);
   const status = useRoomStatus(session);
-  const strategyStatus = `${session?.kind === "chat" ? `Chat · ${t(session.collaboration.discussion.enabled ? "team_discussion":"direct_response")}` : t(`strategy_${strategy}`)} · ${t(status)}`;
+  const strategyStatus = `${session?.kind === "chat" ? `Chat · ${t(session.collaboration.discussion.enabled ? "team_discussion":"direct_response")}`  : history ? t("native_history") : "Native"} · ${t(status)}`;
   const lastWorkspaceSignal=[...agentEvents].reverse().find(event=>(event.type === "extension" && event.name === "workspace_queued") || (event.type === "status" && ["running","ready"].includes(event.status)));
   const queued=agentRunning && lastWorkspaceSignal?.type === "extension";
   return (
@@ -397,7 +407,7 @@ function SingleAgentSession({ chrome }: { chrome: RoomChromeControls }) {
         <div className="pixel-window-toolbar__room-actions">
           {session?.kind === "cowork" && <WorkspaceDockButtons mode={chrome.dockMode} onSelect={chrome.onSelectDock} />}
           {session && <button className="pixel-button px-2 py-1 text-xs" onClick={()=>setShowRoster(true)}>{t("room_members_title")}</button>}
-          {session && <button className="pixel-button pixel-toolbar-icon-action" onClick={() => setShowCollab(true)} title={t("cowork_settings_title")} aria-label={t("cowork_settings_title")}><PixelIcon name="gear" size={16} /></button>}
+          {session && !history && <button className="pixel-button pixel-toolbar-icon-action" onClick={() => setShowCollab(true)} title={t("cowork_settings_title")} aria-label={t("cowork_settings_title")}><PixelIcon name="gear" size={16} /></button>}
           {(agentRunning || adaptiveCommandId) && <button className="pixel-button px-2 py-1 text-xs text-red-700" onClick={() => void cancelAgentRun()}>{t("cancel_task")}</button>}
         </div>
       </WindowRoomToolbar>
@@ -454,7 +464,8 @@ function SingleAgentSession({ chrome }: { chrome: RoomChromeControls }) {
       {agentError && <div role="alert" className="mx-4 mb-2 text-xs text-red-700">{agentError === "budget_exhausted" ? t("budget_exhausted") : t(agentRunErrorKey(agentError))}{agentError === "budget_exhausted" && <button className="pixel-button ml-2 px-3 py-1" onClick={()=>void continueAgentRun()}>{t("continue_task")}</button>}</div>}
       <ApprovalShelf approvals={pendingApprovals} activities={toolActivities} workspaceLabel={workspaceLabel} busy={false} onDecision={decideAgentApproval}/>
       {session && <RoomCostPanel key={`cost-${session.id}`} roomId={session.id} />}
-      {session && !session.archived && <RoomComposer key={session.id} session={session} running={agentRunning || !!adaptiveCommandId} onOpenSettings={()=>setShowCollab(true)}/>}
+      {history && <OpenWorkbench onOpen={onWorkbench}/>}
+      {session && !history && !session.archived && <RoomComposer key={session.id} session={session} running={agentRunning || !!adaptiveCommandId} onOpenSettings={()=>setShowCollab(true)}/>}
         {session?.kind === "cowork" && (
           <div className="approval-policy-row mt-2 flex min-w-0 items-center gap-2 px-1 text-[11px] text-neutral-600">
             <span className="shrink-0">{t("approval_policy_label")}</span>
@@ -525,11 +536,11 @@ function MultiPlanCard({ plan }: { plan: MultiPlan }) {
   );
 }
 
-function MultiAgentSession({ chrome }: { chrome: RoomChromeControls }) {
+function PreviousWorkSession({ chrome, onWorkbench }: SessionViewProps) {
   const {
     sessions, currentSessionId, sessionMessages, currentMultiTask, multiRunning, multiError, multiStreamAgentId, multiLiveStreams, agentRunning, agentStreamText, agentError, cancelAgentRun,
-    loadMultiTask, decideMultiApproval, cancelMultiTask, pauseMultiTask, resumeMultiTask, retryMultiTask, rewindSessionTo, adaptiveCommandId,
-  } = useStorePick("sessions", "currentSessionId", "sessionMessages", "currentMultiTask", "multiRunning", "multiError", "multiStreamAgentId", "multiLiveStreams", "agentRunning", "agentStreamText", "agentError", "cancelAgentRun", "loadMultiTask", "decideMultiApproval", "cancelMultiTask", "pauseMultiTask", "resumeMultiTask", "retryMultiTask", "rewindSessionTo", "adaptiveCommandId");
+    loadMultiTask, decideMultiApproval, cancelMultiTask, pauseMultiTask, resumeMultiTask, retryMultiTask, rewindSessionTo,
+  } = useStorePick("sessions", "currentSessionId", "sessionMessages", "currentMultiTask", "multiRunning", "multiError", "multiStreamAgentId", "multiLiveStreams", "agentRunning", "agentStreamText", "agentError", "cancelAgentRun", "loadMultiTask", "decideMultiApproval", "cancelMultiTask", "pauseMultiTask", "resumeMultiTask", "retryMultiTask", "rewindSessionTo");
   // 窗口化：长会话只渲染最近 N 条，更早的可展开
   const [sessionLimit, setSessionLimit] = useState(DEFAULT_WINDOW_SIZE);
   useEffect(() => setSessionLimit(DEFAULT_WINDOW_SIZE), [currentSessionId]);
@@ -539,9 +550,8 @@ function MultiAgentSession({ chrome }: { chrome: RoomChromeControls }) {
   const t = useT();
   const session = sessions.find((item) => item.id === currentSessionId);
   const participants: Array<{ id: string; nickname?: unknown; avatar?: unknown; modelId?: unknown; [key: string]: unknown }> = session?.agents.map((item) => ({ id: item.agentId, ...item.snapshot })) ?? [];
-  const [showCollab, setShowCollab] = useState(false);
   const [showRoster,setShowRoster]=useState(false);
-  // 主实时路径是 SSE delta / turn 事件（见 store.sendMultiTask）；此定时器仅为无 SSE 流阶段
+  // 主实时路径是 SSE delta / turn 事件；此定时器仅为无 SSE 流阶段
   // （如 executing）的兜底对账，2s 一次，不再是 750ms 的主轮询。
   useEffect(() => {
     if (!currentMultiTask || ["awaiting_plan_approval", "failed", "cancelled", "completed", "paused"].includes(currentMultiTask.state)) return;
@@ -550,9 +560,8 @@ function MultiAgentSession({ chrome }: { chrome: RoomChromeControls }) {
   }, [currentMultiTask?.id, currentMultiTask?.state, loadMultiTask]);
   const terminal = !currentMultiTask || ["failed", "cancelled", "completed"].includes(currentMultiTask.state);
   const pausable = currentMultiTask && ["preparing", "discussing", "synthesizing", "executing", "awaiting_tool_approval"].includes(currentMultiTask.state);
-  const strategy = session?.collaboration.strategy ?? "team";
   const status = useRoomStatus(session);
-  const strategyStatus = `${t(`strategy_${strategy}`)} · ${t(status)}`;
+  const strategyStatus = `${t("native_history")} · ${t(status)}`;
   const resumeAction=currentMultiTask ? taskResumeAction(currentMultiTask) : "resume";
   const handleResume=()=>{
     if(!currentMultiTask) return;
@@ -561,7 +570,7 @@ function MultiAgentSession({ chrome }: { chrome: RoomChromeControls }) {
   };
   return <div className="flex min-h-0 flex-1 flex-col">
     <WindowRoomToolbar title={session?.title ?? "Socrates"} subtitle={strategyStatus} sidebarHidden={chrome.sidebarHidden} toolbarMode={chrome.toolbarMode} collapseLabel={t("sidebar_collapse")} expandLabel={t("sidebar_expand")} onToggleSidebar={chrome.onToggleSidebar}>
-      <div className="pixel-window-toolbar__room-actions"><button className="pixel-button px-2 py-1 text-xs" onClick={()=>setShowRoster(true)}>{t("room_members_title")}</button><WorkspaceDockButtons mode={chrome.dockMode} onSelect={chrome.onSelectDock} />{session && canEditCollaboration(currentMultiTask?.state) && <button className="pixel-button pixel-toolbar-icon-action" onClick={() => setShowCollab(true)} title={t("cowork_settings_title")} aria-label={t("cowork_settings_title")}><PixelIcon name="gear" size={16} /></button>}{currentMultiTask?.state === "paused" ? <button className="pixel-button pixel-toolbar-task-action pixel-button--primary px-2 py-1 text-xs" onClick={handleResume}>{t(resumeAction === "packages" ? "view_work_packages" : resumeAction === "retry" ? "multi_retry_reviewed" : "multi_resume")}</button> : pausable && <button className="pixel-button pixel-toolbar-task-action px-2 py-1 text-xs" onClick={() => void pauseMultiTask()}>{t("multi_pause")}</button>}{agentRunning && <button className="pixel-button px-2 py-1 text-xs" onClick={()=>void cancelAgentRun()}>{t("cancel_task")}</button>}{currentMultiTask && !terminal && <button className="pixel-button pixel-toolbar-task-action px-2 py-1 text-xs text-red-700" onClick={() => void cancelMultiTask()}>{t("cancel_task")}</button>}</div>
+      <div className="pixel-window-toolbar__room-actions"><button className="pixel-button px-2 py-1 text-xs" onClick={()=>setShowRoster(true)}>{t("room_members_title")}</button><WorkspaceDockButtons mode={chrome.dockMode} onSelect={chrome.onSelectDock} />{currentMultiTask?.state === "paused" ? <button className="pixel-button pixel-toolbar-task-action pixel-button--primary px-2 py-1 text-xs" onClick={handleResume}>{t(resumeAction === "packages" ? "view_work_packages" : resumeAction === "retry" ? "multi_retry_reviewed" : "multi_resume")}</button> : pausable && <button className="pixel-button pixel-toolbar-task-action px-2 py-1 text-xs" onClick={() => void pauseMultiTask()}>{t("multi_pause")}</button>}{agentRunning && <button className="pixel-button px-2 py-1 text-xs" onClick={()=>void cancelAgentRun()}>{t("cancel_task")}</button>}{currentMultiTask && !terminal && <button className="pixel-button pixel-toolbar-task-action px-2 py-1 text-xs text-red-700" onClick={() => void cancelMultiTask()}>{t("cancel_task")}</button>}</div>
     </WindowRoomToolbar>
     {session?.archived && <ArchivedRoomNotice session={session}/>}
     <RoomTimeline roomId={currentSessionId ?? ""} className="flex-1 space-y-4 overflow-y-auto p-4">
@@ -607,9 +616,8 @@ function MultiAgentSession({ chrome }: { chrome: RoomChromeControls }) {
 
     </RoomTimeline>
     {session && <RoomCostPanel key={`cost-${session.id}`} roomId={session.id} />}
-    {session && !session.archived && <RoomComposer key={session.id} session={session} running={multiRunning || agentRunning || !!adaptiveCommandId} onOpenSettings={()=>setShowCollab(true)}/> }
+    <OpenWorkbench onOpen={onWorkbench}/>
     {showRoster && session && <SessionMembersDialog session={session} onClose={()=>setShowRoster(false)}/>}
-    {showCollab && session && <CoworkRoomSettingsDialog session={session} onClose={() => setShowCollab(false)} />}
   </div>;
 }
 
@@ -933,12 +941,10 @@ function CoworkRoomSettingsDialog({ session, onClose }: { session: ConversationS
     agents,
     agentCapabilities,
     updateCollaboration,
-    restoreCollaborationDefaults,
   } = useStorePick(
     "agents",
     "agentCapabilities",
     "updateCollaboration",
-    "restoreCollaborationDefaults",
   );
   const t = useT();
   const dialog = useAnimatedDialogClose(onClose);
@@ -960,14 +966,8 @@ function CoworkRoomSettingsDialog({ session, onClose }: { session: ConversationS
   };
   const problems = validateCollaborationSettings(shape, draft);
   const patch = (over: Partial<RoomCollaborationSettings>) => { setDraft((current) => ({ ...current, ...over })); setError(null); };
-  const patchAssignment = (over: Partial<RoomCollaborationSettings["assignment"]>) =>
-    patch({ assignment: { ...draft.assignment, ...over } });
   const patchDiscussion = (over: Partial<RoomCollaborationSettings["discussion"]>) =>
     patch({ discussion: { ...draft.discussion, ...over } });
-  const patchPlan = (over: Partial<RoomCollaborationSettings["planConfirmation"]>) =>
-    patch({ planConfirmation: { ...draft.planConfirmation, ...over } });
-  const strategyOptions = collaborationStrategyOptions(agentCapabilities?.collaboration).filter(option=>session.kind === "cowork" || option.strategy === "single");
-
   const save = async () => {
     if (problems.length) { setError(problems[0]); return; }
     setSaving(true);
@@ -990,7 +990,6 @@ function CoworkRoomSettingsDialog({ session, onClose }: { session: ConversationS
   const executableIds = session.agents
     .filter((member) => session.kind === "chat" || member.executionEligible)
     .map((member) => member.agentId);
-  const strategyNeedsCoordinator = draft.strategy !== "single";
   const discussionAvailable = agentCapabilities?.collaboration.discussion === true;
 
   return (
@@ -998,41 +997,13 @@ function CoworkRoomSettingsDialog({ session, onClose }: { session: ConversationS
       <section className="pixel-dialog max-h-[calc(100vh-40px)] w-[min(600px,calc(100vw-48px))] overflow-y-auto p-5" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}>
         <div className="mb-4 flex items-start justify-between">
           <div>
-            <div className="pixel-kicker">COLLABORATION SETTINGS</div>
+            <div className="pixel-kicker">{session.kind === "cowork" ? "Native" : "Chat"}</div>
             <h3 className="text-lg font-bold">{t("cowork_settings_title")}</h3>
             <p className="mt-1 text-xs text-neutral-500">{session.title}</p>
           </div>
           <button className="pixel-button h-8 w-8" aria-label={t("close")} onClick={() => { sfx.close(); dialog.close(); }}>×</button>
         </div>
 
-        {session.kind === "cowork" && <>
-        <label className="block text-sm font-bold">{t("execution_strategy")}</label>
-        <div className="mt-1 grid grid-cols-3 gap-2">
-          {strategyOptions.map(({ strategy, enabled }) => {
-            const enoughMembers = strategy !== "team" || memberIds.length >= 2;
-            const available = enabled && enoughMembers;
-            return (
-            <button
-              key={strategy}
-              type="button"
-              disabled={!available}
-              className={`pixel-mode-card p-3 text-left ${draft.strategy === strategy ? "is-selected" : ""}`}
-              onClick={() => patch({ strategy })}
-            >
-              <span className="block text-sm font-bold">{t(`strategy_${strategy}`)}</span>
-              <span className="mt-1 block text-[11px] text-neutral-500">
-                {!enabled
-                  ? t("runtime_unavailable")
-                  : !enoughMembers
-                    ? t("team_requires_multiple_members")
-                    : t(`strategy_${strategy}_desc`)}
-              </span>
-            </button>
-            );
-          })}
-        </div>
-
-        </>}
         <div className="pixel-card mt-4 space-y-3 p-3">
           <h4 className="text-sm font-bold">{t("agent_assignment")}</h4>
           <label className="block text-sm font-bold">{t("primary_agent")}
@@ -1040,22 +1011,12 @@ function CoworkRoomSettingsDialog({ session, onClose }: { session: ConversationS
               {executableIds.map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}
             </select>
           </label>
-          {strategyNeedsCoordinator && (
-            <label className="block text-sm font-bold">{t("coordinator_agent")}
-              {memberSelect(
-                draft.assignment.coordinatorAgentId,
-                (id) => patchAssignment({ coordinatorAgentId: id }),
-                t("coordinator_placeholder"),
-              )}
-            </label>
-          )}
-          {session.kind === "cowork" && <RoutingPolicyEditor session={{...session,primaryAgentId}} value={draft} onChange={next=>{setDraft(next);setError(null);}} disabled={saving}/>}
-
+          {session.kind === "cowork" && <p className="text-xs text-neutral-500">{t("native_one_member")}</p>}
         </div>
 
-        <div className="pixel-card mt-4 space-y-3 p-3">
+        {session.kind === "chat" && <div className="pixel-card mt-4 space-y-3 p-3">
           <label className="flex items-center justify-between gap-3 text-sm font-bold">
-            <span>{t(session.kind === "chat" ? "team_discussion":"pre_execution_discussion")}</span>
+            <span>{t("team_discussion")}</span>
             <input
               type="checkbox"
               disabled={!discussionAvailable || memberIds.length<2}
@@ -1095,32 +1056,9 @@ function CoworkRoomSettingsDialog({ session, onClose }: { session: ConversationS
               </div>
             </>
           )}
-        </div>
+        </div>}
 
-        {session.kind === "cowork" && <>
-        <div className="pixel-card mt-4 space-y-2 p-3">
-          <h4 className="text-sm font-bold">{t("plan_confirmation")}</h4>
-          {(["coordinator", "user", "reviewer"] as const).map((mode) => (
-            <label key={mode} className="flex items-center gap-2 text-sm">
-              <input
-                type="radio"
-                name="plan-confirmation"
-                disabled={agentCapabilities?.collaboration.planConfirmation.includes(mode) !== true}
-                checked={draft.planConfirmation.mode === mode}
-                onChange={() => patchPlan({ mode })}
-              />
-              {t(`plan_confirmation_${mode}`)}
-              {agentCapabilities?.collaboration.planConfirmation.includes(mode) !== true
-                && <span className="text-[10px] text-neutral-500">{t("runtime_unavailable")}</span>}
-            </label>
-          ))}
-          {draft.planConfirmation.mode === "reviewer" && (
-            <label className="block text-xs font-bold">{t("designated_reviewer")}
-              {memberSelect(draft.planConfirmation.reviewerAgentId, (id) => patchPlan({ reviewerAgentId: id }), t("reviewer_placeholder"))}
-            </label>
-          )}
-        </div>
-
+        {session.kind === "cowork" &&
         <div className="pixel-card mt-4 p-3">
           <h4 className="text-sm font-bold">{t("tool_permission_summary")}</h4>
           <p className="mt-1 text-xs text-neutral-500">
@@ -1128,22 +1066,9 @@ function CoworkRoomSettingsDialog({ session, onClose }: { session: ConversationS
           </p>
         </div>
 
-        </>}
+        }
         {(error || problems[0]) && <p role="alert" className="mt-3 text-sm text-red-700">{t(error ?? problems[0])}</p>}
         <div className="mt-5 flex justify-between gap-2">
-          <button
-            className="pixel-button px-3 py-2 text-sm"
-            type="button"
-            onClick={() => {
-              setSaving(true);
-              restoreCollaborationDefaults(session.id)
-                .then(dialog.close)
-                .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
-                .finally(() => setSaving(false));
-            }}
-          >
-            {t("restore_global_defaults")}
-          </button>
           <div className="flex gap-2">
           <button className="pixel-button px-3 py-2 text-sm" type="button" onClick={dialog.close}>{t("cancel")}</button>
           <button className="pixel-button pixel-button--primary px-4 py-2 text-sm" type="button" disabled={saving || problems.length > 0} onClick={save}>{t("save")}</button>
@@ -1398,7 +1323,7 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
       {creating && <NewRoomDialog kind={mode} onCreated={openRooms} settingsOpen={settingsOpen} onOpenSettings={()=>onOpenSettings("providers")} onClose={() => setCreating(false)} presetWorkspaceId={creating.presetWorkspaceId} />}
       {collabSessionId && (() => {
         const target = sessions.find((session) => session.id === collabSessionId);
-        return target ? <CoworkRoomSettingsDialog session={target} onClose={() => setCollabSessionId(null)} /> : null;
+        return target && !isLegacyWorkRoom(target) ? <CoworkRoomSettingsDialog session={target} onClose={() => setCollabSessionId(null)} /> : null;
       })()}
       {showMembers && (currentSession
         ? <SessionMembersDialog session={currentSession} onClose={() => setShowMembers(false)} />
@@ -1417,7 +1342,9 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
       {mode === "cowork" && workContext === "rooms" && currentSession?.workspaceId && <RoomWorkItemBanner key={currentSession.id} roomId={currentSession.id} workspaceId={currentSession.workspaceId} onOpen={()=>changeWorkContext("tasks")}/>}
       <Activity mode={inRooms ? "visible" : "hidden"}>
       <section className="pixel-room-content flex min-h-0 min-w-0 flex-1 flex-col">
-        {currentSessionId ? ((commandExecutionKind ? commandExecutionKind === "team" : currentSession?.collaboration.strategy === "team") ? <MultiAgentSession key={currentSessionId} chrome={chrome} /> : <SingleAgentSession key={currentSessionId} chrome={chrome} />) : currentRoomId ? (
+        {currentSessionId ? ((commandExecutionKind ? commandExecutionKind === "team" : currentSession?.collaboration.strategy === "team")
+          ? <PreviousWorkSession key={currentSessionId} chrome={chrome} onWorkbench={() => openStudio(boundWorkspaceId)} />
+          : <SingleAgentSession key={currentSessionId} chrome={chrome} onWorkbench={() => openStudio(boundWorkspaceId)} />) : currentRoomId ? (
           <>
             <WindowRoomToolbar
               title={currentRoom?.name ?? "Socrates"}

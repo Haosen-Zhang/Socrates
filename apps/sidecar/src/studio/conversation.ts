@@ -22,6 +22,7 @@ export const messageSchema = z
   .object({
     request: z.uuid(),
     confirm: z.literal(true),
+    workspaceTools: z.literal("ask").optional(),
     mode: z.enum(["direct", "orchestrator", "swarm"]),
     expected: z.partialRecord(z.enum(studioRoles), bindingSchema),
     goal: z.string().trim().min(1).max(16000),
@@ -58,7 +59,7 @@ export function recentDialogue(history: StudioTask[]) {
   const context: { user: string; assistant: string }[] = [];
   let remaining = 24000;
   for (const past of history) {
-    if (past.base !== null || past.status !== "ready" || !past.review) continue;
+    if (past.base !== null || past.toolSteps?.length || past.status !== "ready" || !past.review) continue;
     const size = past.goal.length + past.review.length;
     if (context.length >= 12 || (size > remaining && context.length)) break;
     context.unshift({ user: past.goal, assistant: past.review.slice(0, remaining - past.goal.length) });
@@ -93,7 +94,10 @@ export async function converse(host: Tasks, t: Task, signal: AbortSignal) {
             stage: "delegate",
             pool: t.pool,
             rules:
-              "Break the request into independent contributions. Use only roles in the pool, at most once each. Do not delegate any local actions.",
+              "Break the request into independent contributions. Use only roles in the pool, at most once each. " +
+              (t.workspaceTools
+                ? "Workers may request workspace tools with separate user approval. Assign file edits to one worker only."
+                : "Do not delegate any local actions."),
             schema: {
               plan: "brief plan",
               lines: [{ role: "role from pool", assignment: "specific analysis or writing task" }],

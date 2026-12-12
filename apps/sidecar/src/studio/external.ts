@@ -7,11 +7,13 @@ import {
   type AgentRuntime,
   type RuntimeEvent,
   type StudioConnection,
+  type StudioQuota,
   type ExternalKind,
   type FrozenRole,
 } from "@socrates/core";
 import type { RuntimeManager } from "../runtime/runtime-manager";
 import { program } from "./programs";
+import { codexQuota, readAgyQuota, unavailable } from "./quota";
 import { Rpc, failure, type Packet, type Launch } from "./rpc";
 
 type ImageInput = { mediaType: string; bytes: Buffer };
@@ -50,6 +52,37 @@ const options = (session: Packet, category: string) =>
   session.configOptions?.find((c: Packet) => c.category === category || c.id === category);
 const choices = (option?: Packet): Packet[] => option?.options?.flatMap((o: Packet) => o.options ?? [o]) ?? [];
 
+async function codexAccount(rpc: Rpc) {
+  const init = await rpc.call("initialize", {
+    clientInfo: { ...client, title: "Socrates" },
+    capabilities: { experimentalApi: false },
+  });
+  rpc.send({ method: "initialized" });
+  const { account } = await rpc.call("account/read", { refreshToken: false });
+  return { account, version: init.userAgent?.split(" ")[0] };
+}
+
+// A separate opt-in read. Probing models and opening a conversation never poll usage.
+export async function readExternalQuota(kind: ExternalKind, launch?: Launch): Promise<StudioQuota> {
+  const cwd = mkdtempSync(join(tmpdir(), "socrates-limits-"));
+  const source = kind === "codex" ? "codex" : "agy";
+  let rpc: Rpc | undefined;
+  try {
+    const command = launch ?? cli(kind, cwd);
+    if (kind === "antigravity") return await readAgyQuota(command.file, cwd);
+    rpc = new Rpc({ ...command, timeout: command.timeout ?? 8000 });
+    const { account } = await codexAccount(rpc);
+    if (account?.type !== "chatgpt") return unavailable("codex", "account");
+    const limits = await rpc.call("account/rateLimits/read");
+    return codexQuota(limits, account.planType);
+  } catch (error) {
+    return unavailable(source, String(error).includes("studio_runtime_missing") ? "missing" : "failed");
+  } finally {
+    rpc?.close();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
 async function connect(rpc: Rpc, kind: ExternalKind, binding?: FrozenRole, thread?: string) {
   const cwd = rpc.launch.cwd;
   const connection: StudioConnection = {
@@ -61,13 +94,8 @@ async function connect(rpc: Rpc, kind: ExternalKind, binding?: FrozenRole, threa
   };
   let id = "";
   if (kind === "codex") {
-    const init = await rpc.call("initialize", {
-      clientInfo: { ...client, title: "Socrates" },
-      capabilities: { experimentalApi: false },
-    });
-    rpc.send({ method: "initialized" });
-    connection.version = init.userAgent?.split(" ")[0];
-    const { account } = await rpc.call("account/read", { refreshToken: false });
+    const { account, version } = await codexAccount(rpc);
+    connection.version = version;
     connection.funding =
       account?.type === "apiKey"
         ? "api"
@@ -193,9 +221,11 @@ export class OfficialRuntime implements AgentRuntime {
     const o = this.options;
     this.rpc = new Rpc(o.launch ?? cli(this.kind, o.directory));
     try {
-      const { id } = await connect(this.rpc, this.kind, o.binding, o.thread);
+      const { id, connection } = await connect(this.rpc, this.kind, o.binding, o.thread);
       if (!id || (o.thread && id !== o.thread)) throw Error("studio_session_mismatch");
-      o.saveThread((this.session = id));
+      this.session = id;
+      // Stateless ACP peers receive the full assignment and approved tool results on each call.
+      if (connection.resume) o.saveThread(id);
     } catch (e) {
       this.rpc.close();
       throw e;

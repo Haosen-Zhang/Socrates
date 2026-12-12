@@ -1,3 +1,4 @@
+import { toolDecision } from "./tool-loop";
 import { bindingSchema, messageSchema } from "./conversation";
 import { EngineChecks } from "./engine";
 import { editor } from "./editor";
@@ -14,7 +15,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { studioRoles } from "@socrates/core";
 import { program } from "./programs";
-import { probe } from "./external";
+import { probe, readExternalQuota } from "./external";
 import type { StudioStore } from "./store";
 
 const id = z.string().min(1).max(250);
@@ -60,6 +61,23 @@ export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
     store.session(c.req.param("session"));
     const { runtime } = z.object({ runtime: z.enum(["codex", "antigravity"]) }).parse(await c.req.json());
     return c.json(await probe(runtime));
+  });
+  // A CLI login is local to this sidecar. A second window can share an in-flight
+  // read but a later manual refresh must not receive a cached account snapshot.
+  const reading = new Map<string, ReturnType<typeof readExternalQuota>>();
+  app.post("/:session/quota", async (c) => {
+    store.session(c.req.param("session"));
+    const { runtime } = z
+      .object({ runtime: z.enum(["codex", "antigravity"]) })
+      .strict()
+      .parse(await c.req.json());
+    c.header("Cache-Control", "no-store");
+    let current = reading.get(runtime);
+    if (!current) {
+      current = readExternalQuota(runtime).finally(() => reading.delete(runtime));
+      reading.set(runtime, current);
+    }
+    return c.json(await current);
   });
   app.put("/:session/bindings", async (c) => {
     const body = z
@@ -145,6 +163,16 @@ export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
     app.get("/:session/tasks/:id", (c) => {
       const t = tasks.get(c.req.param("session"), c.req.param("id"));
       return c.json({ task: t, events: tasks.events(t) });
+    });
+    app.get("/:session/tasks/:id/tools/:step", (c) => {
+      const { session, id, step } = c.req.param();
+      c.header("Cache-Control", "no-store");
+      return c.json(tasks.tools.preview(session, id, step));
+    });
+    app.post("/:session/tasks/:id/tools", async (c) => {
+      const { session, id } = c.req.param();
+      tasks.tools.decide(session, id, toolDecision.parse(await c.req.json()));
+      return c.json({ ok: true });
     });
     app.post("/:session/tasks/:id/direct", async (c) => {
       const input = directSchema.parse(await c.req.json());

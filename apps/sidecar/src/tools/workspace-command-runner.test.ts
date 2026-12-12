@@ -278,14 +278,19 @@ macSandboxIt("keeps network, environment, secrets and outside hardlinks denied f
   mkdirSync(root);
   writeFileSync(outside, "outside-secret");
   writeFileSync(`${root}/.env`, "inside-secret");
+  mkdirSync(`${root}/.codex`);
+  writeFileSync(`${root}/.codex/auth.json`, "test-credential");
+  writeFileSync(`${root}/.env.local`, "test-credential");
+  writeFileSync(`${root}/credentials.json`, "test-credential");
   linkSync(outside, `${root}/ordinary.txt`);
   const server = createServer((socket) => { socket.destroy(); });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address() as { port: number };
   writeFileSync(`${root}/inspect.cjs`, [
     "const fs=require('fs'); const result={};",
-    "for(const path of ['.env','ordinary.txt']) { try { fs.readFileSync(path); result[path]=true; } catch { result[path]=false; } }",
+    "for(const path of ['.env','ordinary.txt','.codex/auth.json','.env.local','credentials.json']) { try { fs.readFileSync(path); result[path]=true; } catch { result[path]=false; } }",
     "try { fs.mkdirSync('.ssh'); fs.writeFileSync('.ssh/private-key','bad'); result.dynamicSecret=true; } catch { result.dynamicSecret=false; }",
+    "for(const path of ['.ENV.new','id_ed25519','credentials','new.KEY']) { try { fs.writeFileSync(path,'bad'); result[path]=true; } catch { result[path]=false; } }",
     "result.inheritedSecret=process.env.SOCRATES_SECRET_FOR_TEST ?? null;",
     `const socket=require('net').connect(${address.port},'127.0.0.1');`,
     "socket.on('connect',()=>{result.network=true; socket.destroy(); console.log(JSON.stringify(result));});",
@@ -297,7 +302,11 @@ macSandboxIt("keeps network, environment, secrets and outside hardlinks denied f
   try {
     const result = await createMacOsSandboxCommandRunner(discoverCommandExecutables()).run(root, { executable: "node", argv: ["inspect.cjs"], timeoutMs: 5_000 }, context);
     expect(result.exitCode).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual({ ".env": false, "ordinary.txt": false, dynamicSecret: false, inheritedSecret: null, network: false });
+    expect(JSON.parse(result.stdout)).toEqual({
+      ".env": false, "ordinary.txt": false, dynamicSecret: false, inheritedSecret: null, network: false,
+      ".codex/auth.json": false, ".env.local": false, "credentials.json": false,
+      ".ENV.new": false, id_ed25519: false, credentials: false, "new.KEY": false,
+    });
   } finally {
     if (prior === undefined) delete process.env.SOCRATES_SECRET_FOR_TEST; else process.env.SOCRATES_SECRET_FOR_TEST = prior;
     await new Promise<void>((resolve) => server.close(() => resolve()));

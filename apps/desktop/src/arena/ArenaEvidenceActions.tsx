@@ -1,3 +1,5 @@
+import { canRunVariant, isDirectPolicy } from "../work/nativeRoom";
+import type { RoomCollaborationSettings } from "@socrates/core";
 import { useArenaText } from "./strings";
 import { useState } from "react";
 import type { ArenaExperiment } from "../../../../packages/core/src/arena";
@@ -36,7 +38,7 @@ export default function ArenaEvidenceActions({
 		[confirmArtifact, setConfirmArtifact] = useState(false),
 		[confirmStrategy, setConfirmStrategy] = useState(false),
 		[strategy, setStrategy] = useState<Strategy | null>(null),
-		[history, setHistory] = useState<Array<{ id: string; version?: number }>>(
+		[history, setHistory] = useState<Array<{ id: string; version?: number; before: {collaboration: RoomCollaborationSettings} }>>(
 			[],
 		),
 		[error, setError] = useState(""),
@@ -166,7 +168,7 @@ export default function ArenaEvidenceActions({
 					</button>
 				</section>
 			)}
-			{experiment.definition.variants.map((v) => (
+			{experiment.definition.variants.filter(canRunVariant).map((v) => (
 				<button
 					className="pixel-button px-3 py-2"
 					key={v.id}
@@ -256,7 +258,7 @@ export default function ArenaEvidenceActions({
 					</span>
 					<button
 						className="pixel-button px-3 py-2"
-						disabled={busy}
+						disabled={busy || !v.before?.collaboration || !isDirectPolicy(v.before.collaboration)}
 						onClick={() =>
 							void action(async () => {
 								await request(

@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { Box, Cuboid, FolderPlus, Layers, Search, X } from "lucide-react";
+import { Box, ChevronDown, ChevronRight, FolderPlus, Layers, Search, X } from "lucide-react";
 import type { WorkSurface } from "../work/workbench";
 import type { WorkContext } from "../work/workNavigation";
 import type { ConversationSession, WorkspaceRecord } from "@socrates/core";
@@ -42,6 +42,10 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
   const mode=roomNavigation.mode;
   const work = mode === "cowork";
   const [searching, setSearching] = useState(false);
+  const [showNative, setShowNative] = useState<boolean | null>(null);
+  const roomsVisible = !work || searching || (showNative ?? (surface === "rooms" ||
+    sessions.some(session => session.kind === "cowork" && !session.archived &&
+      !["idle","failed","completed","cancelled"].includes(session.status))));
   const t=useT();
   const [menu,setMenu]=useState<MenuState|null>(null);
   const [renameTarget,setRenameTarget]=useState<RenameTarget|null>(null);
@@ -181,7 +185,7 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
       >
         {!collapsed && <PanelResizeHandle edge="end" size={width} min={180} max={maxWidth} label={t("resize_sidebar")} onResize={onResize} onCommit={onCommit} />}
         <div className="pixel-sidebar-brand" data-tauri-drag-region>
-          <Cuboid size={23} strokeWidth={1.85} />
+          <img src="/icons/socrates.png" alt="" width={32} height={32} draggable={false} data-tauri-drag-region />
           <span data-tauri-drag-region>Socrates</span>
         </div>
         <ModeSegmented mode={mode} onChange={next=>{
@@ -220,11 +224,15 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
         <div className="pixel-room-list flex-1 overflow-y-auto">
           {work && <div ref={sceneNavigation} className="wb-scene-navigation" />}
           <div className="wb-section">
-            <span>{t("work_rooms")}</span>
+            {work ? <button type="button" className="wb-room-toggle" aria-expanded={roomsVisible}
+              onClick={()=>{ setShowNative(!roomsVisible); setSearching(false); setQuery(""); }}>
+              {t("native_room_list")}
+              {roomsVisible ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
+            </button> : <span>{t("work_rooms")}</span>}
             {work && <button className="wb-icon" aria-label={t("sidebar_search_placeholder")} title={t("sidebar_search_placeholder")}
               aria-expanded={searching} onClick={()=>{setSearching(!searching);setQuery("");}}><Search size={15}/></button>}
             <button className="wb-icon" title={t("new_room")} aria-label={t("new_room")}
-              onClick={() => onCreate({presetWorkspaceId: work ? projectId : null})}>
+              onClick={() => {if(work)setShowNative(true);onCreate({presetWorkspaceId: work ? projectId : null});}}>
               <PixelIcon name="plus" size={16} />
             </button>
           </div>
@@ -233,7 +241,7 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
               placeholder={t("sidebar_search_placeholder")} aria-label={t("sidebar_search_placeholder")}
               value={query} onChange={(event)=>setQuery(event.target.value)} />
           )}
-          {query.trim() ? (
+          {roomsVisible && (query.trim() ? (
             searchHits.length === 0 ? (
               <p className="px-2 py-1 text-[10px] text-neutral-400">{t("sidebar_search_empty")}</p>
             ) : (
@@ -270,7 +278,7 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
                 <p className="px-2 py-1 text-[10px] text-neutral-400">{t("project_empty")}</p>
               )}
             </div>
-          )}
+          ))}
         </div>
         <div className="pixel-archive-dock">
           {!collapsed && showArchived && archivedRooms.length + archivedSessions.length + archivedWorkspaces.length > 0 && (

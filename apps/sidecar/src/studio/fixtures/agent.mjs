@@ -15,9 +15,19 @@ for await (const line of inputs) {
     ok({
       userAgent: "test/1",
       protocolVersion: 1,
-      agentCapabilities: { loadSession: true, promptCapabilities: { image: true } },
+      agentCapabilities: { loadSession: behavior !== "stateless", promptCapabilities: { image: true } },
     });
   if (method === "account/read") ok({ account: { type: "chatgpt", planType: "plus" } });
+  if (method === "account/rateLimits/read") {
+    const now = Math.floor(Date.now() / 1000);
+    ok({
+      accountId: "fixture-only",
+      rateLimits: {
+        primary: { usedPercent: 26, windowDurationMins: 300, resetsAt: now + 5400 },
+        secondary: { usedPercent: 42, windowDurationMins: 10080, resetsAt: now + 345600 },
+      },
+    });
+  }
   if (method === "model/list")
     ok({ data: [{ model, supportedReasoningEfforts: [{ reasoningEffort: "low" }], inputModalities: ["image"] }] });
   if (method === "session/new" || method === "session/load")
@@ -42,7 +52,7 @@ for await (const line of inputs) {
   if (method === "turn/start") ok({ turn: { id: "turn" } });
   if (behavior === "wait") continue;
   let text = "controlled";
-  if (behavior === "studio") {
+  if (behavior === "studio" || behavior === "stateless") {
     const { params } = JSON.parse(line);
     const parts = params.input ?? params.prompt;
     const spec = JSON.parse(parts[0].text.split("\n").at(-1));
@@ -73,6 +83,16 @@ for await (const line of inputs) {
       text = spec.role + " report";
     }
     if (spec.stage === "check") text = JSON.stringify({ accept: true, feedback: "Contribution received" });
+    if (
+      spec.toolResults &&
+      ((spec.stage === "answer" && !spec.contributions && !spec.result) ||
+        spec.stage === "execute" ||
+        spec.stage === "contribute")
+    ) {
+      text = spec.toolResults.length
+        ? "Read by " + (spec.role ?? spec.stage) + " · " + spec.toolResults[0].result.text
+        : JSON.stringify({ socratesTool: { tool: "read", path: "brief.md" } });
+    }
     if (spec.stage === "plan" && parts.length >= 2)
       text = JSON.stringify({ plan: "Adjust the closest two pairs, retaining framing.", allowed: lights });
     if (spec.stage === "direct") text = JSON.stringify({ reply: "Private response" });

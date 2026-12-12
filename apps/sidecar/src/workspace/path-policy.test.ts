@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { WorkspacePathPolicy } from "./path-policy";
+import { isSecretWorkspacePath, workspaceSecretSegmentPattern, WorkspacePathPolicy } from "./path-policy";
 
 describe("WorkspacePathPolicy", () => {
   let root: string;
@@ -141,4 +141,27 @@ describe("WorkspacePathPolicy", () => {
     expect(readdirSync(root).filter((name) => name.startsWith(".socrates-tree-"))).toEqual([]);
     expect(readdirSync(`${root}/occupied`)).toEqual([]);
   });
+});
+
+it("matches protected workspace paths consistently for file tools and dynamic sandbox denials", () => {
+  const dynamic = new RegExp(`^/(.*/)?${workspaceSecretSegmentPattern(false)}(/.*)?$`);
+  const git = new RegExp(`^/(.*/)?${workspaceSecretSegmentPattern(true)}(/.*)?$`);
+  for (const name of [
+    ".env", ".ENV.local", "test/.env.production", ".codex/auth.json", ".Claude/key",
+    ".gemini/token", ".config/app/data", "credentials", "test/Credentials.JSON",
+    ".netrc", ".git-credentials", "test/id_rsa", "id_ed25519", "id_ecdsa",
+    "x/.socrates-stage", "test/foo.PFX", ".aws/cache", "sub/private.key",
+  ]) {
+    expect(isSecretWorkspacePath(name)).toBe(true);
+    expect(isSecretWorkspacePath(name.replaceAll("/", "\\"))).toBe(true);
+    expect(dynamic.test("/" + name)).toBe(true);
+    expect(git.test("/" + name)).toBe(true);
+  }
+  expect(dynamic.test("/.git/config")).toBe(true);
+  expect(git.test("/.git/config")).toBe(false);
+  expect(git.test("/.git/.env.local")).toBe(true);
+  for (const name of ["assets/key.png", ".gitignore", ".environment", "config/app.json", "credentials.md"]) {
+    expect(isSecretWorkspacePath(name)).toBe(false);
+    expect(dynamic.test("/" + name)).toBe(false);
+  }
 });

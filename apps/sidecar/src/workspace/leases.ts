@@ -81,6 +81,13 @@ export class WorkspaceLeaseManager {
     }
   }
 
+  foreignWriter(workspaceId: string): WorkspaceLease | null {
+    const row = this.db.query<LeaseRow, [string, string, string]>(
+      "SELECT * FROM workspace_leases WHERE workspace_id = ? AND mode = 'write' AND owner_instance_id != ? AND expires_at > ?"
+    ).get(workspaceId, this.ownerInstanceId, new Date().toISOString());
+    return row ? toLease(row) : null;
+  }
+
   release(id: string): boolean {
     return this.db.query("DELETE FROM workspace_leases WHERE id = ? AND owner_instance_id = ?").run(id, this.ownerInstanceId).changes === 1;
   }

@@ -49,10 +49,10 @@ export const arenaLabels: Record<string, [string, string]> = {
 		"規劃 + 執行 + 獨立審核",
 	],
 	"策略实验 Arena": ["Strategy experiments · Arena", "策略實驗 Arena"],
-	"相同任务、相同起始文件，四组独立工作区。结果只表示本次样本，不自动修改项目或策略。":
+	"相同任务、相同起始文件，两组独立工作区。结果只表示本次样本，不自动修改项目或策略。":
 		[
-			"The same task and starting files in four isolated workspaces. Results describe these samples; they do not automatically change your project or policy.",
-			"相同任務、相同起始文件，四組獨立工作區。結果只表示本次樣本，不自動修改項目或策略。",
+			"The same task and starting files in two isolated workspaces. Results describe these samples; they do not automatically change your project or policy.",
+			"相同任務、相同起始文件，兩組獨立工作區。結果只表示本次樣本，不自動修改項目或策略。",
 		],
 	新建实验: ["New experiment", "新建實驗"],
 	"仅复制下面明确选择的文件；凭证、目录和链接不允许复制。所有组使用同一独立文件断言。":

@@ -6,6 +6,7 @@ import type { WorkspaceManager } from "../workspace/manager";
 import type { WorkspaceLeaseManager } from "../workspace/leases";
 import type { AttachmentResolver } from "../attachments/resolver";
 import { resolveSessionRunProfile } from "../services/run-profile";
+import { nativeQuota } from "./quota";
 import { digest, trustedBlend, background, stableRead } from "./blender";
 
 export const now = () => new Date().toISOString();
@@ -92,6 +93,15 @@ export class StudioStore {
           {
             agentId: agent_id,
             id: p.modelId,
+            quota: nativeQuota(
+              {
+                roomId: s.roomId!,
+                agentId: agent_id,
+                providerConnectionId: p.providerId,
+                runProfileVersion: p.configurationVersion,
+              },
+              p.modelId,
+            ),
             label: p.nickname + " · " + p.modelId,
             vision: p.modelCapabilities.imageInput === true,
             efforts: Array.isArray(p.modelCapabilities.reasoningEfforts) ? p.modelCapabilities.reasoningEfforts : [],
