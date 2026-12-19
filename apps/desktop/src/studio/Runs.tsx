@@ -13,8 +13,8 @@ import { modelName, notice, type Lang, type Level, type Request, type View } fro
 import { QuotaPanel } from "./Quota";
 import { useStudioPreferences } from "./toolPolicy";
 
-export const active = (task?: StudioTask) =>
-  !!task && ["approval", "running", "quota", "paused", "interrupted"].includes(task.status);
+import { isStudioTaskActive as active } from "@socrates/core";
+export { active };
 
 export function Connections({
   t,
@@ -259,6 +259,13 @@ export function useRuns(
 
   useEffect(() => {
     void refresh().catch((e) => fail(String(e)));
+    // Another window may have sent a turn while this view was in the background.
+    const focused = () => void refresh().catch(() => {});
+    window.addEventListener("focus", focused);
+    return () => {
+      sequence.current++;
+      window.removeEventListener("focus", focused);
+    };
   }, [refresh, fail]);
 
   // Keep the SSE stream alive across non-partial events instead of tearing down and

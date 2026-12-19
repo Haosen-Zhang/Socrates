@@ -1,3 +1,4 @@
+import { useConversationLinks } from "./window/conversationLinks";
 import { recall, remember, studioProject, type WorkSurface } from "./work/workbench";
 import { Studio } from "./studio/Studio";
 import {taskResumeAction} from "./workPackageRecovery";
@@ -1167,6 +1168,7 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
     setSurface("studio");
     setDrawer(false);
   }, []);
+  const linkVersion = useConversationLinks(handshake,openStudio,openRooms);
   const changeWorkContext = useCallback((context: WorkContext) => {
     if (context !== "rooms") setSceneProject(projectId);
     setDrawer(false);
@@ -1326,7 +1328,7 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
         ? <SessionMembersDialog session={currentSession} onClose={() => setShowMembers(false)} />
         : currentRoom ? <RoomMembersDialog roomId={currentRoom.id} memberIds={currentRoom.agentIds} onClose={() => setShowMembers(false)} /> : null)}
 
-      {inStudio && handshake && <Studio key={projectId ?? "unbound"} hs={handshake} workspace={projectId ?? ""}
+      {inStudio && handshake && <Studio key={(projectId ?? "unbound")+"."+linkVersion} hs={handshake} workspace={projectId ?? ""}
         navigation={sceneNavigation} chrome={chrome} narrow={narrow} onNavigate={()=>setDrawer(false)}
         onProject={openStudio} onNewRoom={()=>setCreating({presetWorkspaceId:projectId})} />}
       <div className={mode === "cowork" ? "work-main" : "contents"} style={inStudio ? {display:"none"} : undefined}>

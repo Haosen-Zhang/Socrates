@@ -45,3 +45,6 @@ jobs:
 
       - name: Build desktop frontend
         run: bun run --cwd apps/desktop build
+
+      - name: Compile Windows desktop and test native conversation links
+        run: cargo +stable test --lib --locked --manifest-path apps/desktop/src-tauri/Cargo.toml

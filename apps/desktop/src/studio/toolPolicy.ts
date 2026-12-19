@@ -1,4 +1,4 @@
-import type { StudioToolStep } from "@socrates/core";
+import type { StudioTask, StudioToolStep } from "@socrates/core";
 import { create } from "zustand";
 import type { Draft } from "./model";
 
@@ -34,6 +34,27 @@ export function resolveDraftToolPolicy(draft: Pick<Draft, "workspaceTools" | "to
   if (draft.toolPolicy && VALID_POLICIES.includes(draft.toolPolicy)) return draft.toolPolicy;
   return draft.workspaceTools ? "ask" : "off";
 }
+
+// A preference can seed the *next* send, but opening a conversation (including
+// a deep link) must never grant authority over a pending step. Keep grants in
+// this WebView's memory and replace them on the next task for that session.
+type TaskIdentity = Pick<StudioTask, "session" | "id">;
+export class WindowToolGrants {
+  private readonly grants = new Map<string, { id: string; policy: StudioToolPolicy }>();
+
+  set(task: TaskIdentity, policy: StudioToolPolicy) {
+    if (policy === "auto" || policy === "auto_read") this.grants.set(task.session, { id: task.id, policy });
+    else this.grants.delete(task.session);
+  }
+
+  policy(task: TaskIdentity | undefined): StudioToolPolicy {
+    if (!task) return "ask";
+    const grant = this.grants.get(task.session);
+    return grant && grant.id === task.id ? grant.policy : "ask";
+  }
+}
+
+export const windowToolGrants = new WindowToolGrants();
 
 function readStoredPolicy(): StudioToolPolicy {
   try {

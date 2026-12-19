@@ -3,6 +3,7 @@ import {
   studioWorkers,
   type SceneVersion,
   type StudioBinding,
+  type StudioConversation,
   type StudioRole,
   type StudioSession,
   type StudioTask,
@@ -14,11 +15,11 @@ import {
   Camera,
   ChevronDown,
   FolderInput,
+  FolderTree,
   Maximize2,
   MessageSquare,
   Minimize2,
   PanelRight,
-  Plus,
   RotateCcw,
   Settings2,
   X,
@@ -53,7 +54,8 @@ import {
   type View,
 } from "./model";
 import { active, Connections, Log, Summary, useRuns } from "./Runs";
-import SceneStart, { SceneMark, type SceneLink } from "./SceneStart";
+import SceneStart, { SceneMark } from "./SceneStart";
+import { ConversationList } from "./ConversationList";
 import { StudioComposer } from "./StudioComposer";
 import { Team } from "./Team";
 import {
@@ -61,6 +63,7 @@ import {
   resolveDraftToolPolicy,
   shouldAutoApproveStudioTool,
   stepApprovalKey,
+  windowToolGrants,
   useStudioPreferences,
   type StudioToolPolicy,
 } from "./toolPolicy";
@@ -106,7 +109,7 @@ export function Studio(props: StudioProps) {
   const t: Lang = useCallback((zh, en) => (lang === "en" ? en : zh), [lang]);
   const tr = useT();
   const request = useMemo(() => api(hs), [hs]);
-  const [scenes, list] = useState<SceneLink[]>([]);
+  const [scenes, list] = useState<StudioConversation[]>([]);
   const [selected, select] = useState("");
   const [error, fail] = useState("");
   const [loading, wait] = useState(!!workspace);
@@ -119,11 +122,11 @@ export function Studio(props: StudioProps) {
     let activeFlag = true;
     wait(true);
     fail("");
-    void request<SceneLink[]>("sessions?workspace=" + encodeURIComponent(workspace))
+    void request<StudioConversation[]>("sessions?workspace=" + encodeURIComponent(workspace))
       .then((rows) => {
         if (!activeFlag) return;
         list(rows);
-        select(restoredScene(rows, recall(storageKey)));
+        select(restoredScene(rows.filter(s=>!s.archived), recall(storageKey)));
       })
       .catch((cause) => {
         if (activeFlag) fail(cause instanceof Error ? cause.message : String(cause));
@@ -158,44 +161,40 @@ export function Studio(props: StudioProps) {
   };
 
   const project = workspaces.find((item) => item.id === workspace);
-  const probeSessionId = selected || scenes[0]?.id;
+  const probeSessionId = selected || scenes.find(s=>!s.archived)?.id;
+  const refreshLibrary = useCallback(async(next?:{id:string;workspaceId:string})=>{
+    if(!workspace)return;
+    if(next && next.workspaceId!==workspace){
+      remember("studio-current."+next.workspaceId,next.id);
+      onProject(next.workspaceId);
+      return;
+    }
+    const rows=await request<StudioConversation[]>("sessions?workspace="+encodeURIComponent(workspace));
+    list(rows);
+    const available=rows.filter(s=>!s.archived);
+    if(next){
+      select(next.id);
+      remember(storageKey,next.id);
+      create(false);
+      onNavigate();
+    }else{
+      select(current=>restoredScene(available,current));
+    }
+  },[request,workspace,storageKey,onProject,onNavigate]);
+  useEffect(()=>{
+    if(!workspace)return;
+    const update=()=>void refreshLibrary().catch(()=>{});
+    window.addEventListener("focus",update);
+    return ()=>window.removeEventListener("focus",update);
+  },[refreshLibrary,workspace]);
 
   return (
     <div className="st st-surface">
       {navigation &&
         workspace &&
-        scenes.length > 0 &&
         createPortal(
-          <>
-            <div className="wb-section">
-              <span>{t("会话", "Conversations")}</span>
-              <button
-                type="button"
-                className="wb-icon"
-                title={t("新建会话 (⌘⇧N)", "New conversation (⌘⇧N)")}
-                aria-label={t("新建会话", "New conversation")}
-                onClick={() => {
-                  create(true);
-                  onNavigate();
-                }}
-              >
-                <Plus size={16} />
-              </button>
-            </div>
-            {scenes.map((s) => (
-              <button
-                type="button"
-                key={s.id}
-                className="wb-link"
-                title={s.title}
-                aria-current={!creating && selected === s.id ? "page" : undefined}
-                onClick={() => change(s.id)}
-              >
-                <MessageSquare size={15} />
-                <span className="truncate">{s.title}</span>
-              </button>
-            ))}
-          </>,
+          <ConversationList rows={scenes} workspace={project} request={request} selected={creating?"":selected}
+            change={change} newConversation={()=>{create(true);onNavigate();}} refresh={refreshLibrary}/>,
           navigation,
         )}
       {(!selected || creating) &&
@@ -230,7 +229,7 @@ export function Studio(props: StudioProps) {
                 await useStore.getState().loadWorkspaces();
                 onProject(next.workspaceId);
               } else {
-                list((rows) => [next, ...rows]);
+                list((rows) => [...rows.filter(s=>s.pinned), {...next,pinned:false,archived:false,unread:false,section:null}, ...rows.filter(s=>!s.pinned)]);
                 change(next.id);
               }
             }}
@@ -238,7 +237,7 @@ export function Studio(props: StudioProps) {
         ))}
       {selected && (
         <Activity mode={creating ? "hidden" : "visible"}>
-          <Session key={selected} {...props} id={selected} probeSessionId={selected} t={t} />
+          <Session key={selected} {...props} displayTitle={scenes.find(s=>s.id===selected)?.title} id={selected} probeSessionId={selected} t={t} />
         </Activity>
       )}
     </div>
@@ -249,6 +248,7 @@ function Session({
   hs,
   id,
   probeSessionId,
+  displayTitle,
   workspace,
   t,
   navigation,
@@ -262,6 +262,7 @@ function Session({
 }: StudioProps & {
   id: string;
   probeSessionId?: string;
+  displayTitle?: string;
   t: Lang;
   onCreate?: (next: StudioSession) => Promise<void>;
   onCancel?: () => void;
@@ -376,14 +377,6 @@ function Session({
   const update = useCallback((patch: Partial<Draft>) => edit((old) => ({ ...old, ...patch })), []);
 
   const toolPolicy = resolveDraftToolPolicy(draft);
-  const handleChangeToolPolicy = useCallback(
-    (nextPolicy: StudioToolPolicy) => {
-      setDefaultToolPolicy(nextPolicy);
-      update({ toolPolicy: nextPolicy, workspaceTools: isToolsEnabled(nextPolicy) });
-    },
-    [setDefaultToolPolicy, update],
-  );
-
   const attempt = async (fn: () => Promise<void>) => {
     working(true);
     fail("");
@@ -419,7 +412,8 @@ function Session({
     if (focusPane !== "none") sessionStorage.setItem("studio-focus." + session.id, focusPane);
     if (firstTurn) {
       try {
-        await dispatchTurn(request, session.id, "messages", firstTurn);
+        const sent = await dispatchTurn(request, session.id, "messages", firstTurn);
+        windowToolGrants.set(sent, toolPolicy);
         sessionStorage.setItem(
           "studio." + session.id,
           JSON.stringify({ ...draft, text: "", documents: [], refs: [], target: "conversation" }),
@@ -441,6 +435,16 @@ function Session({
   }
 
   const { task, events, control, refresh, list, partial } = useRuns(hs, id, request, load, choose, fail);
+  const taskPolicy = windowToolGrants.policy(task);
+  const handleChangeToolPolicy = useCallback(
+    (nextPolicy: StudioToolPolicy) => {
+      if (task?.status === "running") windowToolGrants.set(task, nextPolicy);
+      setDefaultToolPolicy(nextPolicy);
+      update({ toolPolicy: nextPolicy, workspaceTools: isToolsEnabled(nextPolicy) });
+    },
+    [task, setDefaultToolPolicy, update],
+  );
+
   const [member, openMember] = useState<{ taskId: string; role: StudioRole }>();
   const person =
     member && task?.mode === "swarm" && member.taskId === task.id && task.roles[member.role] ? member.role : undefined;
@@ -467,7 +471,24 @@ function Session({
   const missing = roles.filter((role) => !bindings[role]);
   const messages = useMemo(() => list.filter((row) => row.base === null), [list]);
   const sceneTask = task?.base ? task : list.find((row) => row.base);
-  const paneVisible = !!id && !!(picked || settings || task);
+  const paneVisible = (!!id && !!(picked || settings || task)) || (!!workspace && (pane === "files" || pane === "diff"));
+  const toggleFiles = useCallback(() => {
+    if (!workspace) return;
+    enlarge(false);
+    tab(current => current === "files" && !wide ? "closed" : "files");
+    if (narrow) onNavigate();
+  }, [workspace, wide, narrow, onNavigate]);
+  useEffect(() => {
+    if (!workspace) return;
+    const shortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.key.toLowerCase() !== "e" ||
+        event.defaultPrevented || event.isComposing || event.repeat || document.querySelector('[role="dialog"],[role="menu"]')) return;
+      event.preventDefault();
+      toggleFiles();
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [workspace, toggleFiles]);
   const prev =
     versions.find((v) => v.id === picked?.parent) ??
     (picked !== base ? base : versions.filter((v) => v !== picked).slice(-1)[0]);
@@ -481,19 +502,19 @@ function Session({
     const next = new Set(autoApprovingKeys);
     if (task?.status === "running" && task.toolSteps?.length) {
       for (const step of task.toolSteps) {
-        if (shouldAutoApproveStudioTool(toolPolicy, step)) {
+        if (shouldAutoApproveStudioTool(taskPolicy, step)) {
           const key = stepApprovalKey(task.id, task.epoch, step.id);
           if (!autoFailedRef.current.has(key)) next.add(key);
         }
       }
     }
     return next;
-  }, [autoApprovingKeys, task, toolPolicy]);
+  }, [autoApprovingKeys, task, taskPolicy]);
 
   useEffect(() => {
     if (!id || !task || task.status !== "running" || !task.toolSteps?.length) return;
     const candidates = task.toolSteps.filter((step) => {
-      if (!shouldAutoApproveStudioTool(toolPolicy, step)) return false;
+      if (!shouldAutoApproveStudioTool(taskPolicy, step)) return false;
       const key = stepApprovalKey(task.id, task.epoch, step.id);
       return !autoInFlightRef.current.has(key) && !autoFailedRef.current.has(key);
     });
@@ -507,6 +528,7 @@ function Session({
       void (async () => {
         try {
           await request<{ preview: string }>(toolPath + "/" + step.id);
+          if (!shouldAutoApproveStudioTool(windowToolGrants.policy(task), step)) return;
           await request(toolPath, { id: step.id, epoch: task.epoch, decision: "allow" });
           await refresh(task.id);
         } catch (e) {
@@ -523,7 +545,7 @@ function Session({
         }
       })();
     }
-  }, [id, task, toolPolicy, request, refresh]);
+  }, [id, task, taskPolicy, request, refresh]);
 
   const onSelectLeadModel = useCallback(
     async (binding: StudioBinding) => {
@@ -617,7 +639,8 @@ function Session({
               limit,
               confirm: true,
             };
-        await dispatchTurn(request, id, conversation ? "messages" : "tasks", body);
+        const sent = await dispatchTurn(request, id, conversation ? "messages" : "tasks", body);
+        windowToolGrants.set(sent, toolPolicy);
         update({ text: "", objects: [], region: undefined, refs: [], documents: [] });
         await refresh();
       }
@@ -998,7 +1021,7 @@ function Session({
               <button
                 type="button"
                 className="wb-link"
-                aria-current={settings && pane !== "closed" ? "page" : undefined}
+                aria-current={settings && pane === "overview" ? "page" : undefined}
                 onClick={() => {
                   configure(true);
                   tab("overview");
@@ -1015,7 +1038,7 @@ function Session({
         )}
       <main data-maximized={wide}>
         <StudioHeader
-          title={data?.session.title ?? (id ? "…" : t("新对话", "New conversation"))}
+          title={displayTitle ?? data?.session.title ?? (id ? "…" : t("新对话", "New conversation"))}
           chrome={{
             ...chrome,
             sidebarHidden: wide || chrome.sidebarHidden,
@@ -1088,6 +1111,18 @@ function Session({
                 <RotateCcw size={15} />
               </button>
             )}
+            {workspace && (
+              <button
+                type="button"
+                title={t("项目文件", "Project files")}
+                aria-label={t("项目文件", "Project files")}
+                aria-keyshortcuts="Control+Shift+E Meta+Shift+E"
+                aria-pressed={!wide && pane === "files"}
+                onClick={toggleFiles}
+              >
+                <FolderTree size={16} />
+              </button>
+            )}
             <button
               type="button"
               title={wide ? t("还原布局", "Restore layout") : t("专注模式", "Focus mode")}
@@ -1132,10 +1167,12 @@ function Session({
                 </div>
               )}
               {conversation ? (
-                messages.length ? (
+                messages.length || data?.inherited?.length ? (
                   <Conversation
                     list={messages}
-                    {...{ t, partial, busy, restore, inspect, request, refresh, toolPolicy }}
+                    inherited={data?.inherited}
+                    {...{ t, partial, busy, restore, inspect, request, refresh }}
+                    toolPolicy={taskPolicy}
                     autoApprovingKeys={effectiveAutoKeys}
                     onChangeToolPolicy={handleChangeToolPolicy}
                     project={projectDisplayPath}
@@ -1265,7 +1302,7 @@ function Session({
                   {panel}
                 </>
               }
-              onSelect={tab}
+              onSelect={(next) => next === "overview" && !picked && !task ? showSettings() : tab(next)}
               onClose={() => tab("closed")}
               resize={
                 narrow

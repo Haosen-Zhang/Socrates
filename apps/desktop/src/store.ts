@@ -853,7 +853,8 @@ export const useStore = create<Store>((set, get) => {
               headers: { Authorization: `Bearer ${handshake.token}` },
             });
             if (res.ok) {
-              set({ handshake, status: "connected" });
+              // Resolve startup navigation before mounting a linked conversation window.
+              set({ handshake });
               try {
                 const cfg = (await (await sidecarFetch(handshake, "/config")).json()) as AppConfig;
                 set({ config: cfg, lang: cfg.language });
@@ -870,6 +871,7 @@ export const useStore = create<Store>((set, get) => {
               set({ agentCapabilities: capabilities });
               await Promise.all([get().loadProviders(), get().loadAgents(), get().loadRooms(), get().loadWorkspaces(), get().loadSessions(), get().loadMcpServers()]);
               await get().setAppMode(get().roomNavigation.mode);
+              set({ status: "connected" });
               return;
             }
           } catch {

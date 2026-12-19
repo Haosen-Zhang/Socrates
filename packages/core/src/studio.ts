@@ -126,6 +126,21 @@ export interface SceneReport {
   resolution: number[];
   objects: SceneObject[];
 }
+export interface StudioConversation {
+  id: string;
+  title: string;
+  roomId: string | null;
+  pinned: boolean;
+  unread: boolean;
+  archived: boolean;
+  section: string | null;
+}
+export interface DialogueTurn {
+  user: string;
+  assistant: string;
+  /** A tool turn may be displayed but must not become follow-up model context. */
+  context: boolean;
+}
 export interface StudioSession {
   id: string;
   title: string;
@@ -161,6 +176,10 @@ export type StudioJobStatus =
   | "failed"
   | "ready"
   | "needs_review";
+/** Pending work can resume and must keep its project and approvals. */
+export const isStudioTaskActive = (task?: Pick<StudioTask, "status">) =>
+  !!task && ["running", "approval", "interrupted", "paused", "quota"].includes(task.status);
+
 export type Speaker = StudioRole | "user" | "host";
 export interface BoardEvent {
   runId: string;

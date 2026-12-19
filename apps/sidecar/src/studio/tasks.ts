@@ -1,7 +1,7 @@
 import { interruptTools, ToolLoop } from "./tool-loop";
 import { checkParticipants, converse, type messageSchema } from "./conversation";
 import { Team, retire } from "./swarm";
-import { studioParticipants, studioWorkers } from "@socrates/core";
+import { isStudioTaskActive as ongoing, studioParticipants, studioWorkers } from "@socrates/core";
 import { z } from "zod";
 import type { StudioTask, StudioRole, SceneVersion } from "@socrates/core";
 import { Journal, type Note } from "./journal";
@@ -57,8 +57,6 @@ export type Task = StudioTask &
 const plan = z.object({ plan: text, allowed: z.array(name).min(1).max(32) }).strict();
 const proposal = z.object({ edits: patch }).strict();
 const verdict = z.object({ decision: z.enum(["accept", "revise", "ask"]), review: text }).strict();
-export const ongoing = (task: StudioTask) =>
-  ["running", "approval", "interrupted", "paused", "quota"].includes(task.status);
 const host = (kind: string, text: string): Note => ({ kind, text, author: "host", recipients: ["user"] });
 export const explain = (e: unknown) => {
   const message = e instanceof Error ? e.message : "";

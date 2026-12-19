@@ -1,10 +1,11 @@
+import { copyAction } from "../foundation/TextActions";
 import { isLegacyWorkRoom } from "../work/nativeRoom";
 import { useEffect, useRef, useState } from "react";
 import { useStorePick } from "../selectors";
 import { useT } from "../store";
 import { sfx } from "../fx";
 import { isOwnedManagedWorkspace } from "../roomSelection";
-import { resolveSidebarRevealPath, revealResolvedSidebarTarget } from "./revealInFinder";
+import { resolveSidebarRevealPath, revealResolvedSidebarTarget, revealLabel } from "./revealInFinder";
 import { useAnimatedDialogClose } from "../dialog/useAnimatedDialogClose";
 
 /** Side-bar entities all share the same predictable rename/archive/remove menu. */
@@ -104,7 +105,12 @@ export function SidebarEntityMenu({
           className={item}
           onClick={() => void run(() => revealResolvedSidebarTarget(revealTarget))}
         >
-          {t("reveal_in_finder")}
+          {t(revealLabel())}
+        </button>
+      )}
+      {revealTarget?.status === "ready" && (
+        <button type="button" className={item} onClick={() => void run(() => copyAction(revealTarget.path))}>
+          {t("action_path")}
         </button>
       )}
       {menu.kind === "session" && "kind" in entity && entity.kind === "cowork" && !isLegacyWorkRoom(entity) && (

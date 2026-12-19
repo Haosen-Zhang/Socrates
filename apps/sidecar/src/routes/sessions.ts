@@ -104,6 +104,13 @@ export function sessionRoutes(
     const session = sessions.get(c.req.param("id"));
     return session ? c.json(view(session)) : c.json({ error: "session_not_found" }, 404);
   });
+  app.post("/:id/fork", async (c) => {
+    const body = await c.req.json().catch(()=>null);
+    if (!body || typeof body.title!=="string" || !body.title.trim() || body.title.length>250)
+      return c.json({ error:"invalid_session_input" },400);
+    try { return c.json(view(await sessions.forkChat(c.req.param("id"),body.title.trim())),201); }
+    catch(error) {return c.json({error:error instanceof Error && error.message==="studio_transcript_limit" ? error.message:"session_fork_failed"},409);}
+  });
   app.get("/:id/messages", (c) => {
     const session = sessions.get(c.req.param("id"));
     if (!session) return c.json({ error: "session_not_found" }, 404);

@@ -4,7 +4,7 @@ import type { AttachmentResolver } from "../attachments/resolver";
 import type { WorkspaceManager } from "../workspace/manager";
 import { WorkspacePathPolicy } from "../workspace/path-policy";
 import { searchWorkspacePaths } from "../workspace/search";
-import { listWorkspaceDirectory } from "../workspace/browser";
+import { browserPolicy, listWorkspaceDirectory, readWorkspacePreview, resolveBrowserPath } from "../workspace/browser";
 import { inspectWorkspaceGitDiff, inspectWorkspaceGitStatus } from "../workspace/git-inspection";
 
 export function contentRoutes(db: Database, workspaces: WorkspaceManager, attachments: AttachmentResolver): Hono {
@@ -14,31 +14,29 @@ export function contentRoutes(db: Database, workspaces: WorkspaceManager, attach
     if (!workspace) return c.json({ error: "workspace_not_found" }, 404);
     return c.json(searchWorkspacePaths(workspace.canonicalPath, c.req.query("q") ?? ""));
   });
-  app.get("/workspaces/:id/tree", (c) => {
-    const workspace = workspaces.get(c.req.param("id"));
-    if (!workspace) return c.json({ error: "workspace_not_found" }, 404);
-    try {
-      return c.json(listWorkspaceDirectory(
-        new WorkspacePathPolicy(workspace.canonicalPath),
-        c.req.query("path") ?? "",
-      ));
-    } catch (error) {
-      return c.json({ error: error instanceof Error ? error.message : "workspace_tree_failed" }, 400);
-    }
-  });
-  app.get("/workspaces/:id/file", (c) => {
-    const workspace = workspaces.get(c.req.param("id"));
-    if (!workspace) return c.json({ error: "workspace_not_found" }, 404);
-    const relativePath = c.req.query("path");
-    if (!relativePath) return c.json({ error: "relative_path_required" }, 400);
-    try {
-      const policy = new WorkspacePathPolicy(workspace.canonicalPath);
-      const { text, byteSize, truncated } = policy.readText(relativePath, 512 * 1024);
-      return c.json({ relativePath: policy.resolveExisting(relativePath).relativePath, text, byteSize, truncated });
-    } catch (error) {
-      return c.json({ error: error instanceof Error ? error.message : "workspace_file_failed" }, 400);
-    }
-  });
+  for (const operation of ["tree", "file", "location"] as const) {
+    app.get(`/workspaces/:id/${operation}`, (c) => {
+      c.header("Cache-Control", "no-store");
+      c.header("X-Content-Type-Options", "nosniff");
+      const workspace = workspaces.get(c.req.param("id"));
+      if (!workspace || workspace.archived) return c.json({ error: "workspace_not_found" }, 404);
+      const path = c.req.query("path") ?? "";
+      if (!path && operation !== "tree") return c.json({ error: "relative_path_required" }, 400);
+      try {
+        const policy = browserPolicy(workspace.canonicalPath);
+        if (operation === "tree") return c.json(listWorkspaceDirectory(policy, path));
+        if (operation === "location") return c.json({ path: resolveBrowserPath(policy, path) });
+        const file = readWorkspacePreview(policy, path);
+        if (!Buffer.isBuffer(file)) return c.json(file);
+        c.header("Content-Type", "application/octet-stream");
+        c.header("Content-Disposition", "attachment");
+        return c.body(file);
+      } catch (error) {
+        const reason = error instanceof Error && /^workspace_\w+$/.test(error.message) ? error.message : "workspace_path_changed";
+        return c.json({ error: reason }, reason === "workspace_preview_too_large" ? 413 : 400);
+      }
+    });
+  }
   app.get("/workspaces/:id/git/status", async (c) => {
     const workspace = workspaces.get(c.req.param("id"));
     if (!workspace) return c.json({ error: "workspace_not_found" }, 404);
