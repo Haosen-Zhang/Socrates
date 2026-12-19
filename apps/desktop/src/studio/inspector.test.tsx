@@ -115,7 +115,7 @@ test("OBJ, PLY, FBX and both STL encodings produce bounded triangle buffers", ()
   }
 });
 
-function binaryFbx(declared: number) {
+function binaryFbx(declared: number, positioned = false) {
   const buffer = new ArrayBuffer(1024);
   const view = new DataView(buffer);
   let pos = 0;
@@ -126,12 +126,17 @@ function binaryFbx(declared: number) {
   write(strToU8("Kaydara FBX Binary  \0\x1a\0"));
   view.setUint32(23, 7400, true);
   pos = 27;
-  function node(name: string, child: () => void, array = false) {
+  function node(name: string, child: () => void, array = false, id?: bigint) {
     const start = pos;
     pos += 13;
     view.setUint8(start + 12, name.length);
     write(strToU8(name));
     const payload = pos;
+    if (id !== undefined) {
+      long(id);
+      view.setUint32(start + 4, 1, true);
+      view.setUint32(start + 8, pos - payload, true);
+    }
     child();
     view.setUint32(start, pos, true);
     if (array) {
@@ -148,18 +153,112 @@ function binaryFbx(declared: number) {
     }
     write(zipped);
   }
-  node("Objects", () =>
-    node("Geometry", () => {
-      node("Vertices", () => compressed("d", new Float64Array(triangle).buffer, declared), true);
-      node("PolygonVertexIndex", () => compressed("i", new Int32Array([0, 1, -3]).buffer, 3), true);
-    }),
-  );
+  function long(value: bigint) {
+    write(strToU8("L"));
+    view.setBigInt64(pos, value, true);
+    pos += 8;
+  }
+  function field(text: string) {
+    write(strToU8("S"));
+    view.setUint32(pos, text.length, true);
+    pos += 4;
+    write(strToU8(text));
+  }
+  const a = 2n ** 54n;
+  node("Objects", () => {
+    node(
+      "Geometry",
+      () => {
+        node("Vertices", () => compressed("d", new Float64Array(triangle).buffer, declared), true);
+        node("PolygonVertexIndex", () => compressed("i", new Int32Array([0, 1, -3]).buffer, 3), true);
+      },
+      false,
+      positioned ? a : undefined,
+    );
+    if (!positioned) return;
+    for (const id of [a + 1n, a + 2n]) {
+      node(
+        "Model",
+        () =>
+          node("Properties70", () =>
+            node(
+              "P",
+              () => {
+                for (const name of ["Lcl Translation", "Lcl Translation", "", "A"]) field(name);
+                for (const value of [Number(id - a), 0, 0]) {
+                  write(strToU8("D"));
+                  view.setFloat64(pos, value, true);
+                  pos += 8;
+                }
+              },
+              true,
+            ),
+          ),
+        false,
+        id,
+      );
+    }
+  });
+  if (positioned)
+    node("Connections", () => {
+      for (const id of [a + 1n, a + 2n])
+        node(
+          "C",
+          () => {
+            field("OO");
+            long(a);
+            long(id);
+          },
+          true,
+        );
+    });
   return buffer.slice(0, pos);
 }
 
 test("binary FBX limits declared decompressed geometry before allocation", () => {
   expect(Array.from(parseModel("x.fbx", binaryFbx(9)).indices)).toEqual([0, 1, 2]);
   expect(() => parseModel("x.fbx", binaryFbx(0xfffffffe))).toThrow("workspace_model_complex");
+});
+
+test("binary FBX preserves 64-bit object links when instancing a mesh", () => {
+  const saved = parseModel("linked.fbx", binaryFbx(9, true));
+  expect(Array.from(saved.indices)).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(Array.from(saved.positions)).toEqual([1, 0, 0, 2, 0, 0, 1, 1, 0, 2, 0, 0, 3, 0, 0, 2, 1, 0]);
+});
+
+test("FBX composes parent rotation, scale and axes, refusing cyclic links or malformed transforms", () => {
+  const data = [
+    'Geometry: 1, "Geometry::Tri", "Mesh" {',
+    "Vertices: *9 { a: " + triangle.join(",") + " }",
+    "PolygonVertexIndex: *3 { a: 0,1,-3 }",
+    "}",
+    'Model: 2, "Model::Object", "Mesh" {',
+    'P: "Lcl Translation", "Lcl Translation", "", "A",1,0,0',
+    'P: "Lcl Scaling", "Lcl Scaling", "", "A",2,1,1',
+    "}",
+    'Model: 3, "Model::Parent", "Null" {',
+    'P: "Lcl Translation", "Lcl Translation", "", "A",2,0,0',
+    'P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,90',
+    "}",
+    'C: "OO",1,2',
+    'C: "OO",2,3',
+  ].join("\n");
+  const read = (text: string) =>
+    Array.from(parseModel("static.fbx", encode(text)).positions, (n) => Number(n.toFixed(4)) || 0);
+  expect(read(data)).toEqual([2, 1, 0, 2, 3, 0, 1, 1, 0]);
+  expect(read('P: "UpAxis","int","Integer","",2\n' + data)).toEqual([2, 0, -1, 2, 0, -3, 1, 0, -1]);
+  const axes = [
+    'P: "UpAxis","int","Integer","",2',
+    'P: "CoordAxis","int","Integer","",0',
+    'P: "CoordAxisSign","int","Integer","",-1',
+    'P: "FrontAxis","int","Integer","",1',
+  ].join("\n");
+  expect(read(axes + "\n" + data)).toEqual([-2, 0, 1, -2, 0, 3, -1, 0, 1]);
+  expect(() => read(data + '\nC: "OO",3,2')).toThrow("workspace_model_invalid");
+  expect(() => read(data.replace('"A",0,0,90', '"A",0,0,NaN'))).toThrow("workspace_model_invalid");
+  expect(() => read(data + "\n" + Array.from({ length: 4096 }, () => 'C: "OO",1,2').join("\n"))).toThrow(
+    "workspace_model_complex",
+  );
 });
 
 const positions = new Float32Array(triangle);
