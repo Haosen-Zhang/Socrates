@@ -10,7 +10,7 @@
   background: var(--tint);
   color: var(--accent);
 }
-.st-quota-position { z-index: 1100; }
+.st-quota-position { z-index: 70; }
 .st-quota-popup {
   color: var(--text);
   background: var(--mid);

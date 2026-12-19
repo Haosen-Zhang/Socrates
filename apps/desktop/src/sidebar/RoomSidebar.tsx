@@ -1,6 +1,7 @@
+import { Popover } from "@base-ui/react/popover";
 import { memo, useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { Box, ChevronDown, ChevronRight, FolderPlus, Layers, Search, X } from "lucide-react";
+import { Box, Check, ChevronDown, ChevronRight, FolderPlus, Layers, Search, X } from "lucide-react";
 import type { WorkSurface } from "../work/workbench";
 import type { WorkContext } from "../work/workNavigation";
 import type { ConversationSession, WorkspaceRecord } from "@socrates/core";
@@ -42,6 +43,7 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
   const mode=roomNavigation.mode;
   const work = mode === "cowork";
   const [searching, setSearching] = useState(false);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [showNative, setShowNative] = useState<boolean | null>(null);
   const roomsVisible = !work || searching || (showNative ?? (surface === "rooms" ||
     sessions.some(session => session.kind === "cowork" && !session.archived &&
@@ -98,6 +100,7 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
   const topLevelEntries = useMemo(() => topLevelRooms(entries, workspaces) as SidebarEntry[], [entries, workspaces]);
   const projectGroups = useMemo(() => work ? workspaceGroups(entries, workspaces) : [], [entries, workspaces,work]);
   const currentGroup = projectGroups.find(group => group.workspace.id === projectId);
+  const currentWorkspace = workspaces.find((item) => item.id === projectId);
 
   const archivedRooms = mode === "chat" ? rooms.filter((r) => r.archived && !sessions.some(session=>session.id === r.id || session.legacyRoomId === r.id)) : [];
   const archivedSessions = sessions.filter((session) => session.archived && session.kind === mode);
@@ -196,18 +199,79 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
         }} labels={{chat:"Chat",cowork:"Work"}}/>
         {work && <div className="wb-destinations">
           <div className="wb-project">
-            <PixelIcon name="folder" size={17} />
-            <select aria-label={t("work_project")} value={projectId ?? ""} onChange={(event)=>chooseProject(event.target.value)}>
-              <option value="" disabled>{t("work_choose_project")}</option>
-              {workspaces.filter(item=>!item.archived || item.id === projectId).map(item=>
-                <option key={item.id} value={item.id} disabled={item.archived}>{item.label}</option>)}
-            </select>
-            {currentGroup && <button className="wb-icon" title={t("room_menu")} aria-label={t("room_menu")}
+            <Popover.Root open={projectMenuOpen} onOpenChange={setProjectMenuOpen}>
+              <Popover.Trigger
+                type="button"
+                className="wb-project-trigger"
+                aria-label={t("work_project")}
+                title={currentWorkspace?.displayPath ?? t("work_choose_project")}
+              >
+                <PixelIcon name="folder" size={16} />
+                <span className="wb-project-trigger__label">{currentGroup?.workspace.label ?? t("work_choose_project")}</span>
+                <ChevronDown size={14} />
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Positioner side="bottom" align="start" sideOffset={6} className="wb-popover-pos">
+                  <Popover.Popup className="wb-popover" style={{ minWidth: 256 }}>
+                    <div className="wb-popover__head">
+                      <span className="wb-popover__title">{t("work_project")}</span>
+                    </div>
+                    {workspaces
+                      .filter((item) => !item.archived || item.id === projectId)
+                      .map((item) => {
+                        const selected = item.id === projectId;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="wb-popover__item"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            disabled={item.archived}
+                            onClick={() => {
+                              chooseProject(item.id);
+                              setProjectMenuOpen(false);
+                            }}
+                          >
+                            <span className="wb-popover__item-body">
+                              <span className="wb-popover__item-label">{item.label}</span>
+                              <span className="wb-popover__item-desc" style={{ wordBreak: "break-all" }}>
+                                {item.displayPath}
+                              </span>
+                            </span>
+                            {selected && <Check size={15} className="wb-popover__check" />}
+                          </button>
+                        );
+                      })}
+                    {workspaces.filter((item) => !item.archived).length === 0 && (
+                      <div className="wb-popover__empty">{t("work_choose_project")}</div>
+                    )}
+                    <div className="wb-popover__sep" />
+                    <button
+                      type="button"
+                      className="wb-popover__item"
+                      onClick={() => {
+                        setProjectMenuOpen(false);
+                        void openProject().catch((error) => setSidebarError(String(error)));
+                      }}
+                    >
+                      <span className="wb-popover__item-icon">
+                        <FolderPlus size={15} />
+                      </span>
+                      <span className="wb-popover__item-body">
+                        <span className="wb-popover__item-label">{t("work_open_project")}</span>
+                      </span>
+                    </button>
+                  </Popover.Popup>
+                </Popover.Positioner>
+              </Popover.Portal>
+            </Popover.Root>
+            {currentGroup && <button type="button" className="wb-icon" title={t("room_menu")} aria-label={t("room_menu")}
               onClick={event=>{
                 const rect=event.currentTarget.getBoundingClientRect();
                 setMenu({kind:"workspace",id:currentGroup.workspace.id,x:rect.right-176,y:rect.bottom+4});
               }}>⋯</button>}
-            <button className="wb-icon" title={t("work_open_project")} aria-label={t("work_open_project")}
+            <button type="button" className="wb-icon" title={t("work_open_project")} aria-label={t("work_open_project")}
               onClick={()=>void openProject().catch(error=>setSidebarError(String(error)))}><FolderPlus size={16}/></button>
           </div>
           <button className="wb-link" aria-current={surface==="studio" ? "page" : undefined} onClick={()=>chooseProject(projectId)}>

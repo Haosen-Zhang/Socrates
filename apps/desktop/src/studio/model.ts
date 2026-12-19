@@ -9,6 +9,7 @@ import type {
   StudioRole,
 } from "@socrates/core";
 import { sidecarFetch, requireOk, type Handshake } from "../transport";
+import type { StudioToolPolicy } from "./toolPolicy";
 export type Lang = (zh: string, en: string) => string;
 export type Level = "global" | "project" | "session";
 export interface View {
@@ -31,6 +32,7 @@ export const api =
     );
 export interface Draft {
   workspaceTools?: boolean;
+  toolPolicy?: StudioToolPolicy;
   text: string;
   mode: StudioMode;
   conversationMode?: StudioTurnMode;

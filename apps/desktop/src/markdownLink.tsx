@@ -1,4 +1,8 @@
+import { Check, Copy } from "lucide-react";
+import { isValidElement, type ReactNode } from "react";
 import type { Components } from "react-markdown";
+import { copyText } from "./clipboard";
+import { useTransientFlag } from "./useTransientFlag";
 
 /**
  * Agent 输出里的 Markdown 链接不能劫持 webview 导航。
@@ -20,6 +24,43 @@ async function openExternal(href: string): Promise<void> {
   }
 }
 
+function extractText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) return extractText(node.props.children);
+  return "";
+}
+
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const [copied, markCopied] = useTransientFlag(1600);
+  const codeChild = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children : null;
+  const langMatch = codeChild?.props.className?.match(/language-([\w-]+)/);
+  const language = langMatch?.[1] ?? "";
+  const raw = extractText(codeChild ? codeChild.props.children : children).replace(/\n$/, "");
+
+  return (
+    <div className="md-code-block">
+      <div className="md-code-block__header">
+        <span className="md-code-block__lang">{language || "code"}</span>
+        <button
+          type="button"
+          className="md-code-block__copy"
+          aria-label="Copy code"
+          onClick={() => {
+            void copyText(raw).then((ok) => {
+              if (ok) markCopied();
+            });
+          }}
+        >
+          {copied ? <Check size={13} /> : <Copy size={13} />}
+          <span>{copied ? "Copied" : "Copy"}</span>
+        </button>
+      </div>
+      <pre>{children}</pre>
+    </div>
+  );
+}
+
 export const MD_COMPONENTS: Components = {
   a({ href, children, ...props }) {
     return (
@@ -34,5 +75,8 @@ export const MD_COMPONENTS: Components = {
         {children}
       </a>
     );
+  },
+  pre({ children }) {
+    return <CodeBlock>{children}</CodeBlock>;
   },
 };

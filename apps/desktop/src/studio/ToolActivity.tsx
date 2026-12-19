@@ -1,4 +1,3 @@
-import { PatchView } from "../workspace/PatchView";
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
   Check,
@@ -9,12 +8,15 @@ import {
   LoaderCircle,
   Search,
   ShieldCheck,
+  Sparkles,
   Terminal,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { StudioTask, StudioToolStep } from "@socrates/core";
-import { modelName, notice, type Request, type Lang } from "./model";
+import { PatchView } from "../workspace/PatchView";
+import { modelName, notice, type Lang, type Request } from "./model";
+import { isReadOnlyStudioTool, type StudioToolPolicy } from "./toolPolicy";
 import "./tool-activity.css";
 
 export interface ToolProps {
@@ -22,6 +24,9 @@ export interface ToolProps {
   refresh: (id?: string) => Promise<void>;
   project: string;
   t: Lang;
+  toolPolicy?: StudioToolPolicy;
+  onChangeToolPolicy?: (policy: StudioToolPolicy) => void;
+  autoApproving?: boolean;
 }
 
 function formatResult(raw: string, t: Lang) {
@@ -56,8 +61,14 @@ export function ToolActivity({
   project,
   t,
   refresh,
+  toolPolicy,
+  onChangeToolPolicy,
+  autoApproving = false,
 }: ToolProps & { turn: StudioTask; step: StudioToolStep }) {
   const pending = step.status === "pending" && turn.status === "running";
+  const readOnly = isReadOnlyStudioTool(step.tool);
+  const [open, setOpen] = useState(() => (pending && !autoApproving) || step.status === "failed");
+  const prevStatus = useRef(step.status);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<string>();
   const [error, fail] = useState("");
@@ -65,39 +76,62 @@ export function ToolActivity({
   const binding = turn.roles[step.role];
   const Icon = { read: FileText, write: FilePenLine, search: Search, list: FolderTree, run: Terminal }[step.tool];
   const labels = {
-    read: t("读取文件", "Read file"),
-    write: t("写入文件", "Write file"),
-    list: t("列出目录", "List folder"),
-    search: t("查找文件", "Find files"),
-    run: t("运行验证命令", "Run verification"),
+    read: t("读取", "Read"),
+    write: t("写入", "Write"),
+    list: t("列目录", "List"),
+    search: t("查找", "Search"),
+    run: t("运行", "Run"),
   };
   const target = step.tool === "run" ? step.label : String(step.input.path ?? step.input.query);
-  const status = {
-    pending: t("等待批准", "Needs approval"),
-    running: t("执行中", "Running"),
-    done: t("已完成", "Done"),
-    denied: t("已拒绝", "Declined"),
-    failed: t("失败", "Failed"),
-    interrupted: t("已中断", "Interrupted"),
-  }[step.status];
+  const statusLabel = autoApproving
+    ? t("自动允许中", "Auto-allowing")
+    : {
+        pending: t("等待确认", "Needs approval"),
+        running: t("执行中", "Running"),
+        done: t("完成", "Done"),
+        denied: t("已拒绝", "Declined"),
+        failed: t("失败", "Failed"),
+        interrupted: t("已中断", "Interrupted"),
+      }[step.status];
+
+  // Controlled collapse lifecycle without remounting DOM:
+  // open on pending/failed; collapse cleanly when a completed step finishes.
   useEffect(() => {
-    if (!pending) return;
+    const previous = prevStatus.current;
+    prevStatus.current = step.status;
+    if (previous === step.status) return;
+    if (step.status === "pending" && !autoApproving) setOpen(true);
+    else if (step.status === "failed") setOpen(true);
+    else if (step.status === "done") setOpen(false);
+  }, [step.status, autoApproving]);
+
+  useEffect(() => {
+    if (!pending) {
+      fail("");
+      return;
+    }
+    if (autoApproving) return;
     let current = true;
     void request<{ preview: string }>(path + "/" + step.id)
       .then((info) => {
         if (current) setPreview(info.preview);
       })
       .catch((e) => {
-        if (current) fail(String(e));
+        if (!current) return;
+        const msg = String(e);
+        if (msg.includes("studio_tool_expired")) return;
+        fail(msg);
       });
     return () => {
       current = false;
     };
-  }, [pending, path, step.id, request]);
-  async function decide(decision: "allow" | "deny") {
+  }, [pending, autoApproving, path, step.id, request]);
+
+  async function decide(decision: "allow" | "deny", nextPolicy?: StudioToolPolicy) {
     if (busy || !pending) return;
     setBusy(true);
     fail("");
+    if (nextPolicy && onChangeToolPolicy) onChangeToolPolicy(nextPolicy);
     try {
       await request(path, { id: step.id, epoch: turn.epoch, decision });
     } catch (e) {
@@ -111,35 +145,35 @@ export function ToolActivity({
       setBusy(false);
     }
   }
+
   return (
-    <Collapsible.Root
-      key={step.status}
-      defaultOpen={pending || step.status === "failed"}
-      className="st-action"
-      data-status={step.status}
-    >
+    <Collapsible.Root open={open} onOpenChange={setOpen} className="st-action" data-status={step.status}>
       <Collapsible.Trigger className="st-action-trigger">
-        <Icon size={16} />
+        <Icon size={15} />
         <b>{labels[step.tool]}</b>
         <span title={target}>{target}</span>
-        {step.status === "done" ? (
-          <Check size={14} />
-        ) : step.status === "running" ? (
-          <LoaderCircle size={14} />
-        ) : pending ? (
-          <ShieldCheck size={15} />
-        ) : (
-          <X size={14} />
-        )}
-        <small>{status}</small>
-        <ChevronRight className="st-action-arrow" size={15} />
+        <span className="st-action-status-badge">
+          {step.status === "done" ? (
+            <Check size={12} />
+          ) : step.status === "running" || autoApproving ? (
+            <LoaderCircle size={12} />
+          ) : pending ? (
+            <ShieldCheck size={12} />
+          ) : (
+            <X size={12} />
+          )}
+          {statusLabel}
+        </span>
+        <ChevronRight className="st-action-arrow" size={14} />
       </Collapsible.Trigger>
       <Collapsible.Panel className="st-action-detail">
-        <small>
-          {turn.mode === "direct" ? t("对话", "Direct") : modelName(step.role, t)} · {binding?.runtime} /{" "}
-          {binding?.model}
-        </small>
-        <code>{project}</code>
+        <div className="st-action-meta">
+          <span>
+            {turn.mode === "direct" ? t("对话", "Direct") : modelName(step.role, t)} · {binding?.runtime} /{" "}
+            {binding?.model}
+          </span>
+          <code title={project}>{project}</code>
+        </div>
         {pending && step.tool === "write" && preview !== undefined ? (
           preview ? (
             <div className="st-tool-patch">
@@ -153,8 +187,8 @@ export function ToolActivity({
             <p>{t("无内容差异", "No content changes")}</p>
           )
         ) : null}
-        <details open={pending && step.tool !== "write"}>
-          <summary>{t("请求参数", "Input")}</summary>
+        <details open={pending && step.tool === "run"}>
+          <summary>{t("请求参数", "Parameters")}</summary>
           <pre>{JSON.stringify(step.input, null, 2)}</pre>
         </details>
         {step.output && (
@@ -164,27 +198,41 @@ export function ToolActivity({
           </>
         )}
         {(error || step.error) && <p role="alert">{notice(error || step.error!, t)}</p>}
-        {pending && (
-          <>
-            <p>
+        {pending && !autoApproving && (
+          <div className="st-action-bar">
+            <small>
               {step.tool === "run"
-                ? t("验证命令可能执行项目代码并修改文件。", "Project code can run and modify files. ")
-                : null}
-              {t(
-                "批准后将把结果发给此模型并继续本轮，可能产生费用。拒绝将结束本轮。",
-                "Allow once to send the result to this model and continue. Charges may apply. Declining ends the turn.",
-              )}
-            </p>
+                ? t("验证命令可能执行项目代码并修改文件。", "Command may execute project code and modify files.")
+                : step.tool === "write"
+                  ? t("批准后将写入上述差异，拒绝将结束本轮。", "Approve to apply the diff above; decline ends the turn.")
+                  : t("批准后将结果返回模型并继续。", "Allow to return result to the model and continue.")}
+            </small>
             <div className="st-action-actions">
-              <button disabled={busy} onClick={() => void decide("deny")}>
+              <button type="button" disabled={busy} onClick={() => void decide("deny")}>
                 {t("拒绝", "Decline")}
               </button>
-              <button disabled={busy || preview === undefined} className="primary" onClick={() => void decide("allow")}>
-                <ShieldCheck size={15} />
-                {t("仅允许这一次", "Allow once")}
+              {readOnly && toolPolicy === "ask" && onChangeToolPolicy && (
+                <button
+                  type="button"
+                  disabled={busy || preview === undefined}
+                  title={t("批准此项并自动允许后续只读操作", "Allow and auto-approve future read-only tools")}
+                  onClick={() => void decide("allow", "auto_read")}
+                >
+                  <Sparkles size={13} />
+                  {t("自动允许只读", "Auto-allow reads")}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy || preview === undefined}
+                className="primary"
+                onClick={() => void decide("allow")}
+              >
+                <ShieldCheck size={14} />
+                {t("允许", "Allow")}
               </button>
             </div>
-          </>
+          </div>
         )}
       </Collapsible.Panel>
     </Collapsible.Root>

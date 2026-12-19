@@ -15,9 +15,13 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AGENT_AVATARS, type StudioTask, type BoardEvent, type StudioRole, type Speaker } from "@socrates/core";
 import AgentAvatar from "../AgentAvatar";
+import { copyText } from "../clipboard";
+import { ConfirmationDialog } from "../foundation";
 import { MD_COMPONENTS } from "../markdownLink";
+import { useTransientFlag } from "../useTransientFlag";
 import { activityLabel, memberAccess, memberEvents, memberStatus } from "./member";
 import { modelName, notice, type Lang, type Request } from "./model";
+import { useStudioPreferences } from "./toolPolicy";
 import "./member.css";
 
 const avatars: Record<StudioRole, number> = {
@@ -36,7 +40,7 @@ export function MemberAvatar({ role, t, size = 32 }: { role: StudioRole; t: Lang
 
 const markdown = { ...MD_COMPONENTS, img: ({ alt }: { alt?: string }) => <span>{alt}</span> };
 function Entry({ event: e, t, output }: { event: BoardEvent; t: Lang; output?: string }) {
-  const [copied, copy] = useState(false);
+  const [copied, markCopied] = useTransientFlag(1500);
   const [error, fail] = useState(false);
   const display = (s: Speaker) => (s === "user" ? t("你", "You") : s === "host" ? "Socrates" : modelName(s, t));
   const text = e.text;
@@ -75,15 +79,15 @@ function Entry({ event: e, t, output }: { event: BoardEvent; t: Lang; output?: s
         </div>
         {output && <pre>{output}</pre>}
         <button
+          type="button"
           aria-label={t("复制消息", "Copy message")}
           title={t("复制消息", "Copy message")}
           onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(text);
+            const ok = await copyText(text);
+            if (ok) {
               fail(false);
-              copy(true);
-              setTimeout(() => copy(false), 1500);
-            } catch {
+              markCopied();
+            } else {
               fail(true);
             }
           }}
@@ -111,6 +115,8 @@ export function MemberConversation({ task, role, events, t, request, refresh, ba
   const name = modelName(role, t);
   const access = memberAccess(task, role);
   const messages = memberEvents(task, events, role);
+  const { confirmBeforeSend } = useStudioPreferences();
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [text, edit] = useState(() => sessionStorage.getItem(key + "draft") ?? "");
   const [error, fail] = useState("");
   const [pending, wait] = useState(false);
@@ -149,20 +155,8 @@ export function MemberConversation({ task, role, events, t, request, refresh, ba
     limit: t("已达到本轮调用上限。", "This turn has reached its call limit."),
     open: "",
   }[access];
-  async function send() {
+  async function executeSend() {
     if (lock.current || access !== "open" || !text.trim()) return;
-    const confirmText =
-      name +
-      " · " +
-      binding.runtime +
-      " / " +
-      binding.model +
-      "\n" +
-      t(
-        "这次私聊仅发给该成员，单独调用一次模型，可能消耗订阅或 API 额度。继续吗？",
-        "Send a private message to this member? This separate model call may consume subscription or API credits.",
-      );
-    if (!window.confirm(confirmText)) return;
     lock.current = true;
     wait(true);
     fail("");
@@ -198,6 +192,14 @@ export function MemberConversation({ task, role, events, t, request, refresh, ba
       lock.current = false;
       wait(false);
     }
+  }
+  function send() {
+    if (lock.current || access !== "open" || !text.trim()) return;
+    if (confirmBeforeSend) {
+      setConfirmOpen(true);
+      return;
+    }
+    void executeSend();
   }
   return (
     <>
@@ -306,6 +308,28 @@ export function MemberConversation({ task, role, events, t, request, refresh, ba
           </form>
         )}
       </footer>
+      <ConfirmationDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={t("私信 " + name, "Message " + name)}
+        description={
+          binding.runtime +
+          " / " +
+          binding.model +
+          " · " +
+          t(
+            "这次私聊仅发给该成员，单独调用一次模型，可能消耗订阅或 API 额度。",
+            "This separate model call goes only to this member and may consume subscription or API credits.",
+          )
+        }
+        confirmLabel={t("发送私聊", "Send privately")}
+        cancelLabel={t("取消", "Cancel")}
+        pending={pending}
+        onConfirm={() => {
+          setConfirmOpen(false);
+          void executeSend();
+        }}
+      />
     </>
   );
 }

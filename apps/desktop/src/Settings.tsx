@@ -299,17 +299,16 @@ export default function Settings({initialSection="general",onOpenRoom}:{initialS
   useEffect(()=>setSection(initialSection),[initialSection]);
 
   return (
-    <div className="flex h-[calc(100vh-53px)]">
+    <div className="flex h-full min-h-0">
       <nav className="w-52 shrink-0 space-y-1 overflow-y-auto border-r border-neutral-200 bg-white p-3">
         {NAV.map((n) => (
           <button
+            type="button"
             key={n.id}
-            className={`flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm ${
-              section === n.id ? "bg-neutral-900 text-white" : "hover:bg-neutral-100"
-            }`}
+            className={`settings-nav-item ${section === n.id ? "is-active" : ""}`}
             onClick={() => setSection(n.id)}
           >
-            <PixelIcon name={n.icon} size={20} />
+            <PixelIcon name={n.icon} size={18} />
             {t(n.labelKey)}
           </button>
         ))}

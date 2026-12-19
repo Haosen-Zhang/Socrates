@@ -81,12 +81,13 @@ export default function SettingsOverlayHost({
         className="pixel-dialog flex h-[min(760px,calc(100vh-64px))] w-[min(1040px,calc(100vw-64px))] flex-col overflow-hidden outline-none"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <header className="flex items-center justify-between border-b-2 border-[var(--pixel-ink)] px-5 py-3">
+        <header className="settings-modal-header">
           <div>
             <div className="pixel-kicker">PREFERENCES</div>
             <h2 className="text-lg font-bold">{t("settings_title")}</h2>
           </div>
           <button
+            type="button"
             className="pixel-button h-8 w-8"
             aria-label={t("close")}
             onClick={() => {
@@ -98,7 +99,7 @@ export default function SettingsOverlayHost({
           </button>
         </header>
         {/* 独立滚动区：设置内容不影响底下房间的滚动位置 */}
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-hidden">
           <Settings initialSection={section} onOpenRoom={onClose} />
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import type { EngineCheck, LanternAsset } from "@socrates/core";
+import { ConfirmationDialog } from "../foundation";
 import { Picture } from "./Art";
 import type { Handshake } from "../transport";
 import type { Request, Lang } from "./model";
@@ -22,7 +23,8 @@ export function Engine({
 }) {
   const [result, set] = useState<Probe>(),
     [busy, work] = useState(false),
-    [error, fail] = useState("");
+    [error, fail] = useState(""),
+    [pendingAction, setPendingAction] = useState<"start" | "retry" | "clean" | null>(null);
   const path = id + "/engine";
   const refresh = useCallback(async () => {
     set(await request<Probe>(path));
@@ -37,15 +39,7 @@ export function Engine({
     const timer = setInterval(() => void refresh().catch((e) => fail(String(e))), 1400);
     return () => clearInterval(timer);
   }, [active, refresh]);
-  async function command(action?: "retry" | "clean") {
-    const label =
-      action === "clean"
-        ? t("清理本次独立测试工程？资产源文件保留。", "Remove this isolated project and keep the original asset?")
-        : t(
-            "在一次性工程中启动 UE 5.5？重试会先清理上一次暂存工程。",
-            "Start UE 5.5 in a disposable project? Retrying removes the previous staged project.",
-          );
-    if (!window.confirm(label)) return;
+  async function executeCommand(action?: "retry" | "clean") {
     work(true);
     fail("");
     try {
@@ -60,6 +54,9 @@ export function Engine({
     } finally {
       work(false);
     }
+  }
+  function command(action?: "retry" | "clean") {
+    setPendingAction(action ?? "start");
   }
   const r = job?.report;
   return (
@@ -129,6 +126,39 @@ export function Engine({
           </>
         )}
       </div>
+      <ConfirmationDialog
+        open={pendingAction !== null}
+        onOpenChange={(open) => {
+          if (!open && !busy) setPendingAction(null);
+        }}
+        title={
+          pendingAction === "clean"
+            ? t("清理暂存测试工程？", "Clean isolated test project?")
+            : t("在一次性工程中启动 UE 5.5？", "Start UE 5.5 in disposable project?")
+        }
+        description={
+          pendingAction === "clean"
+            ? t("将清理本次独立测试工程，源资产文件保持不变。", "Removes this isolated project while keeping source assets intact.")
+            : t(
+                "将在独立临时测试工程中验证导入结果。重试会先清理上一次暂存工程。",
+                "Validates import inside a disposable test project. Retrying removes the previous staged project.",
+              )
+        }
+        confirmLabel={
+          pendingAction === "clean"
+            ? t("清理暂存", "Clean stage")
+            : pendingAction === "retry"
+              ? t("重试", "Retry")
+              : t("开始导入", "Import")
+        }
+        cancelLabel={t("取消", "Cancel")}
+        pending={busy}
+        onConfirm={() => {
+          const action = pendingAction === "start" ? undefined : pendingAction ?? undefined;
+          setPendingAction(null);
+          void executeCommand(action);
+        }}
+      />
     </section>
   );
 }
