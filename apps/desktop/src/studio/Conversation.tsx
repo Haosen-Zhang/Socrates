@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUpRight, Check, Copy, LoaderCircle, RotateCcw } from "l
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { StudioRole, StudioTask } from "@socrates/core";
+import type { DialogueTurn, StudioRole, StudioTask } from "@socrates/core";
 import { copyText } from "../clipboard";
 import { MD_COMPONENTS } from "../markdownLink";
 import { useTransientFlag } from "../useTransientFlag";
@@ -60,6 +60,7 @@ function progress(task: StudioTask, t: Lang) {
 type Props = ToolProps & {
   openWorker: (task: StudioTask, role: StudioRole) => void;
   list: StudioTask[];
+  inherited?: DialogueTurn[];
   t: Lang;
   partial: string;
   busy: boolean;
@@ -71,6 +72,7 @@ type Props = ToolProps & {
 
 export function Conversation({
   list,
+  inherited,
   t,
   partial,
   busy,
@@ -119,6 +121,13 @@ export function Conversation({
 
   return (
     <div className="st-conversation" role="log" aria-label={t("对话记录", "Conversation history")}>
+      {!!inherited?.length && <div className="sc-inherited">
+        {inherited.map((turn,i)=><article className="st-turn" key={i}>
+          <div className="st-question">{turn.user}</div>
+          {turn.assistant && <Answer text={turn.assistant}/>}
+        </article>)}
+        <div className="sc-history-separator">{t("以上为继承的对话记录","Inherited conversation")}</div>
+      </div>}
       {list
         .slice()
         .reverse()

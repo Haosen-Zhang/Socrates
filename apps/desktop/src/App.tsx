@@ -83,8 +83,8 @@ function App() {
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) => listen("menu://settings", () => showSettings()))
+    void import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) => getCurrentWindow().listen("menu://settings", () => showSettings()))
       .then((fn) => {
         if (disposed) fn();
         else unlisten = fn;

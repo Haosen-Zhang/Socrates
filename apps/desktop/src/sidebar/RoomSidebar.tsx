@@ -1,7 +1,9 @@
+import { Tooltip } from "../foundation";
+import { useRoomActions } from "./roomActions";
 import { Popover } from "@base-ui/react/popover";
 import { memo, useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { Box, Check, ChevronDown, ChevronRight, FolderPlus, Layers, Search, X } from "lucide-react";
+import { Box, Check, ChevronDown, ChevronRight, FolderPlus, Layers, Pin, Search, X } from "lucide-react";
 import type { WorkSurface } from "../work/workbench";
 import type { WorkContext } from "../work/workNavigation";
 import type { ConversationSession, WorkspaceRecord } from "@socrates/core";
@@ -16,7 +18,6 @@ import { searchSidebar, topLevelRooms, workspaceGroups, type SidebarRoom } from 
 import { useRoomStatus } from "../useRoomStatus";
 import { SidebarEntityMenu, RenameDialog, type MenuState, type RenameTarget } from "./SidebarActions";
 
-type SidebarEntityKind = "room" | "session" | "workspace";
 type SidebarEntry = SidebarRoom & { source: "room" | "session" };
 export type RoomCreation = false | { presetWorkspaceId: string | null };
 function RoomStatus({session}: {session: ConversationSession}) {
@@ -67,6 +68,7 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
   ], [rooms, sessions]);
 
   const entries=useMemo(()=>allEntries.filter(entry=>entry.kind === mode),[allEntries,mode]);
+  const actions=useRoomActions(entries,workspaces,onStudio,onCollab,onNavigateRoom);
   const memberNamesByRoom = useMemo(() => {
     const named = (ids: string[]) => ids.map((id) => agents.find((agent) => agent.id === id)?.nickname ?? "");
     return Object.fromEntries([
@@ -77,6 +79,7 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
 
   const openEntry = (entry: SidebarEntry) => {
     setSidebarError(null);
+    actions.markRead(entry.id);
     onNavigateRoom();
     void (entry.source === "room" ? selectRoom(entry.id) : selectAgentSession(entry.id))
       .catch(cause=>setSidebarError(String(cause)));
@@ -108,38 +111,54 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
 
   const entryRow = (entry: SidebarEntry) => {
     const active = surface === "rooms" && entry.id === (entry.source === "room" ? currentRoomId : currentSessionId);
-    const menuKind: SidebarEntityKind = entry.source;
+    const mark=actions.marks[entry.id];
     const session=sessions.find(item=>item.id===entry.id);
     return (
       <div
         key={`${entry.source}-${entry.id}`}
         className={`pixel-room-row group flex cursor-pointer items-center gap-2 px-2 py-2 text-sm ${active ? "is-active" : ""} ${entry.archived ? "opacity-60" : ""}`}
-        title={entry.name}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          setMenu({ kind: menuKind, id: entry.id, x: event.clientX, y: event.clientY });
-        }}
+        onContextMenu={event=>actions.show(event,entry,session)}
       >
+        <Tooltip label={entry.name} disabled={actions.isOpen}>
         <button type="button" onClick={() => openEntry(entry)} aria-current={active ? "page" : undefined} className="wb-room-link">
-          <PixelIcon name={work ? "robot" : "chat"} size={16} />
+          {mark?.pinned?<Pin size={15}/>:<PixelIcon name={work ? "robot" : "chat"} size={16} />}
+          {mark?.unread&&<i className="sc-unread" role="img" aria-label={t("conversation_unread_badge")}/>}
           <span className="min-w-0 flex-1 truncate">{entry.name}</span>
           {session && <RoomStatus session={session}/>}
         </button>
+        </Tooltip>
         {!collapsed && (
             <button
-              title={t("room_menu")}
+              aria-label={t("conversation_more", { name: entry.name })}
               className={`pixel-room-more shrink-0 px-1 text-sm opacity-0 group-hover:opacity-100 ${menu?.id === entry.id ? "opacity-100" : ""}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                const rect = event.currentTarget.getBoundingClientRect();
-                setMenu({ kind: menuKind, id: entry.id, x: rect.right - 176, y: rect.bottom + 4 });
-              }}
+              onClick={event=>actions.show(event,entry,session)}
             >
               ⋯
             </button>
         )}
       </div>
     );
+  };
+
+  const groupedEntries=(items:SidebarEntry[])=>{
+    const pinned:SidebarEntry[]=[];
+    const base:SidebarEntry[]=[];
+    const sections=new Map<string,SidebarEntry[]>();
+    for(const item of items){
+      const mark=actions.marks[item.id];
+      if(mark?.pinned)pinned.push(item);
+      else if(!mark?.section)base.push(item);
+      else {
+        if(!sections.has(mark.section))sections.set(mark.section,[]);
+        sections.get(mark.section)!.push(item);
+      }
+    }
+    return <>{pinned.map(entryRow)}{base.map(entryRow)}
+      {Array.from(sections,([name,children])=><details className="sc-group" key={name} open>
+        <summary className="wb-section"><ChevronRight size={12}/><span className="truncate">{name}</span>{children.length}</summary>
+        {children.map(entryRow)}
+      </details>)}
+    </>;
   };
 
   // 从工作区分组的「＋」建房：直接锁定该工作区，不再走全局 activeWorkspace、不让重选
@@ -155,6 +174,11 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
           <button
             className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-bold"
             title={workspace.canonicalPath}
+            onContextMenu={event => {
+              event.preventDefault();
+              event.stopPropagation();
+              setMenu({kind:"workspace", id:workspace.id, x:event.clientX, y:event.clientY});
+            }}
             aria-expanded={!folded}
             onClick={() => setFoldedGroups((current) => current.includes(workspace.id) ? current.filter((id) => id !== workspace.id) : [...current, workspace.id])}
           >
@@ -171,7 +195,7 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
         </div>
         {!folded && (
           <div className="space-y-1 px-1 pb-2">
-            {(group.rooms as SidebarEntry[]).map(entryRow)}
+            {groupedEntries(group.rooms as SidebarEntry[])}
             {group.rooms.length === 0 && !collapsed && <p className="px-2 py-1 text-[10px] text-neutral-400">{t("project_empty")}</p>}
           </div>
         )}
@@ -205,6 +229,12 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
                 className="wb-project-trigger"
                 aria-label={t("work_project")}
                 title={currentWorkspace?.displayPath ?? t("work_choose_project")}
+                onContextMenu={event => {
+                  if (!currentWorkspace) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setMenu({kind:"workspace",id:currentWorkspace.id,x:event.clientX,y:event.clientY});
+                }}
               >
                 <PixelIcon name="folder" size={16} />
                 <span className="wb-project-trigger__label">{currentGroup?.workspace.label ?? t("work_choose_project")}</span>
@@ -328,10 +358,10 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
             )
           ) : (
             <div className="space-y-2">
-              {currentGroup && (currentGroup.rooms as SidebarEntry[]).map(entryRow)}
+              {currentGroup && groupedEntries(currentGroup.rooms as SidebarEntry[])}
               {topLevelEntries.length > 0 && (
                 <div className="space-y-1 px-1">
-                  {topLevelEntries.map(entryRow)}
+                  {groupedEntries(topLevelEntries)}
                 </div>
               )}
               {projectGroups.filter(group=>group!==currentGroup && group.rooms.length>0).map((group) => workspaceGroup({
@@ -400,6 +430,7 @@ export default memo(function RoomSidebar({collapsed,surface,projectId,onStudio,o
           </button>
         </div>
       </aside>
+      {actions.dialogs}
       {renameTarget && <RenameDialog target={renameTarget} onClose={() => setRenameTarget(null)} />}
       {menu && <SidebarEntityMenu menu={menu} onClose={() => setMenu(null)} onRename={setRenameTarget} onCollab={onCollab} onError={setSidebarError} />}
   </>;

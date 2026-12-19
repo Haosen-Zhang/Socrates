@@ -1,3 +1,4 @@
+import { ConversationMemoryStore } from "./conversation-memory-store";
 import type { Database } from "bun:sqlite";
 import type { HistoryStore } from "./history-store";
 import { validateConversation, type ConversationMode, type ConversationSession, type MessagePart, type SessionAgentSnapshot, type SessionMessage,
@@ -478,6 +479,37 @@ export class SessionStore {
       .run(JSON.stringify(reconciled), sessionId);
     this.db.query("UPDATE sessions SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), sessionId);
     return this.get(sessionId)!;
+  }
+
+  /** Fork a discussion without replaying turns, attachments, approvals or model calls. */
+  async forkChat(sessionId: string, title: string): Promise<ConversationSession> {
+    const source = this.get(sessionId);
+    if (!source || source.kind !== "chat" || source.archived) throw Error("session_not_found");
+    const messages = this.listMessages(sessionId).filter(m =>
+      m.kind === "text" && (m.role === "user" || m.role === "assistant") && m.content.trim()
+    );
+    if (messages.length > 1000 || messages.reduce((n,m)=>n+m.content.length,0)>4*1024*1024)
+      throw Error("studio_transcript_limit");
+    const next = this.create({
+      title, kind:"chat", mode:"chat", primaryAgentId:source.primaryAgentId, agents:source.agents,
+    }, id=>{ this.db.query("UPDATE sessions SET archived=1 WHERE id=?").run(id); });
+    try {
+      const memory = new ConversationMemoryStore(this.db);
+      const {id:threadId} = memory.ensureDefaultThread(next.id);
+      for (const m of messages) {
+        const input = {
+          roomId:next.id, threadId, agentId:m.role==="assistant" ? m.authorId : null, runId:null, turnId:null,
+          role:m.role, kind:"text" as const, content:m.content, parts:[{type:"text" as const,text:m.content}],
+          status:"completed",idempotencyKey:"fork:"+crypto.randomUUID(),
+        };
+        if (this.history) await this.history.appendMessage(input);
+        else await memory.appendMessage(input);
+      }
+      return this.archive(next.id,false);
+    } catch (cause) {
+      await this.remove(next.id);
+      throw cause;
+    }
   }
 
   rename(sessionId: string, title: string): ConversationSession {

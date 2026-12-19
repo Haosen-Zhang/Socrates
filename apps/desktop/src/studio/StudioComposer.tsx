@@ -256,7 +256,7 @@ export function StudioComposer({
               </button>
             ))}
         </div>
-        <textarea
+        <textarea data-conversation-draft
           aria-label={t("主对话", "Main conversation")}
           rows={2}
           readOnly={busy}

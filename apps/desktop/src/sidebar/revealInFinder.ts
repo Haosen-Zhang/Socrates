@@ -38,3 +38,7 @@ export async function revealResolvedSidebarTarget(
   if (target.status === "missing") throw new Error("workspace_not_found");
   await reveal(target.path);
 }
+
+export function revealLabel(platform = typeof navigator === "undefined" ? "" : navigator.platform) {
+  return /mac|darwin/i.test(platform) ? "reveal_in_finder" : /win/i.test(platform) ? "reveal_in_explorer" : "reveal_in_manager";
+}

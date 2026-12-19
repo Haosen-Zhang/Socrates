@@ -41,7 +41,7 @@ export default function TaskComposer({
           <PixelIcon name="gear" size={14} />{settingsLabel}
         </button>
       </div>
-      <textarea
+      <textarea data-conversation-draft
         aria-label={promptLabel}
         className="pixel-input min-h-28 w-full p-3 text-sm"
         value={prompt}

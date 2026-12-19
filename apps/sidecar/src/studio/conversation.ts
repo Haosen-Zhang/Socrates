@@ -1,4 +1,5 @@
-import { studioRoles, studioWorkers, type StudioRole, type StudioTask } from "@socrates/core";
+import { inheritedDialogue } from "./library";
+import { studioRoles, studioWorkers, type DialogueTurn, type StudioRole, type StudioTask } from "@socrates/core";
 import { z } from "zod";
 import type { Task, Tasks } from "./tasks";
 
@@ -55,15 +56,24 @@ export function checkParticipants(expected: z.infer<typeof messageSchema>["expec
 
 // Include only successful public turns in this session. No private messages, partial
 // replies, previous attachments or cross-session vendor history are forwarded.
-export function recentDialogue(history: StudioTask[]) {
+export function recentDialogue(history: StudioTask[], inherited: DialogueTurn[] = []) {
   const context: { user: string; assistant: string }[] = [];
   let remaining = 24000;
+  const append = (question: string, reply: string) => {
+    if (context.length >= 12 || (context.length && question.length + reply.length > remaining)) return false;
+    const user = question.slice(0, remaining);
+    const assistant = reply.slice(0, remaining - user.length);
+    context.unshift({ user, assistant });
+    remaining -= user.length + assistant.length;
+    return remaining > 0;
+  };
   for (const past of history) {
     if (past.base !== null || past.toolSteps?.length || past.status !== "ready" || !past.review) continue;
-    const size = past.goal.length + past.review.length;
-    if (context.length >= 12 || (size > remaining && context.length)) break;
-    context.unshift({ user: past.goal, assistant: past.review.slice(0, remaining - past.goal.length) });
-    remaining -= size;
+    if (!append(past.goal, past.review)) return context;
+  }
+  for (let i = inherited.length - 1; i >= 0; i--) {
+    const turn = inherited[i]!;
+    if (turn.context && !append(turn.user, turn.assistant)) break;
   }
   return context;
 }
@@ -82,7 +92,11 @@ const dispatch = z
 export async function converse(host: Tasks, t: Task, signal: AbortSignal) {
   if (t.base !== null) throw Error("studio_phase_invalid");
   const lead = t.mode === "swarm" ? "coordinator" : "orchestrator";
-  const context = { goal: t.goal, history: recentDialogue(host.history(t.session)), documents: t.documents };
+  const context = {
+    goal: t.goal,
+    history: recentDialogue(host.history(t.session), inheritedDialogue(host.store, t.session)),
+    documents: t.documents,
+  };
   if (t.phase === "brief") {
     if (t.mode === "swarm") {
       const r = dispatch.parse(

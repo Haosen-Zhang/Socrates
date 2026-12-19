@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { realpathSync, statSync } from "node:fs";
-import type { SceneVersion, StudioBindings, StudioSession, StudioConnection } from "@socrates/core";
+import type { StudioConversation, SceneVersion, StudioBindings, StudioSession, StudioConnection } from "@socrates/core";
 import type { WorkspaceManager } from "../workspace/manager";
 import type { WorkspaceLeaseManager } from "../workspace/leases";
 import type { AttachmentResolver } from "../attachments/resolver";
@@ -26,14 +26,15 @@ export class StudioStore {
     const info = statSync(ws.canonicalPath, { bigint: true });
     return { ws, identity: digest([ws.identityHash, info.dev, info.ino].join(":")) };
   }
-  list(workspace: string) {
+  list(workspace: string): StudioConversation[] {
     this.project(workspace);
     return this.db
-      .query<
-        { id: string; title: string; roomId: string | null },
-        [string]
-      >("SELECT id,title,room_id roomId FROM studio_sessions WHERE workspace_id=? ORDER BY rowid DESC")
-      .all(workspace);
+      .query<StudioConversation, [string]>(`
+        SELECT s.id,s.title,s.room_id roomId,n.section,n.pinned,n.archived,n.unread
+        FROM studio_sessions s LEFT JOIN studio_navigation n ON n.session_id=s.id
+        WHERE s.workspace_id=? ORDER BY coalesce(n.pinned,0) DESC,s.rowid DESC`)
+      .all(workspace)
+      .map(row => ({...row, pinned: !!row.pinned, archived: !!row.archived, unread: !!row.unread}));
   }
   create(workspace: string, title: string, room: string | null) {
     return this.createSession(workspace, title, room, crypto.randomUUID());
@@ -57,13 +58,15 @@ export class StudioStore {
       throw error;
     }
   }
-  session(id: string) {
+  session(id: string, includeArchived = false) {
     const s = this.db
       .query<
         StudioSession,
         [string]
       >("SELECT id,workspace_id workspaceId,root_identity identity,room_id roomId,baseline,title FROM studio_sessions WHERE id=?")
       .get(id);
+    if (!includeArchived && this.db.query("SELECT 1 FROM studio_navigation WHERE session_id=? AND archived=1").get(id))
+      throw Error("studio_session_archived");
     if (!s || s.identity !== this.project(s.workspaceId).identity) throw Error("studio_project_changed");
     if (
       s.roomId &&

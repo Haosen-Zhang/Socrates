@@ -334,6 +334,25 @@ export function roomRoutes(db: Database, secrets: SecretStore, gateway: ModelGat
     return c.json({ ok: true });
   });
 
+  app.post("/:id/fork", async (c) => {
+    const title = (await c.req.json().catch(() => null))?.title;
+    const source = roomById(c.req.param("id"));
+    if (!source || source.archived || db.query("SELECT 1 FROM sessions WHERE legacy_room_id=? OR id=?").get(source.id,source.id))
+      return c.json({error:"room_not_found"},404);
+    if (typeof title !== "string" || !title.trim() || title.length > 250) return c.json({error:"room_name_required"},400);
+    const next = crypto.randomUUID();
+    const now = new Date().toISOString();
+    db.transaction(()=>{
+      db.query("INSERT INTO rooms (id,name,workspace_id,created_at,updated_at) VALUES(?,?,NULL,?,?)").run(next,title.trim(),now,now);
+      db.query("INSERT INTO room_agents(room_id,agent_id,position) SELECT ?, agent_id,position FROM room_agents WHERE room_id=?").run(next,source.id);
+      for(const row of roomMessages(source.id)){
+        const {role,content,agentId,agentName,agentAvatar,model}=toMessage(row);
+        insertMessage({roomId:next,role,content,agentId,agentName,agentAvatar,model});
+      }
+    }).immediate();
+    return c.json({id:next},201);
+  });
+
   app.get("/:id/messages", (c) => {
     const room = roomById(c.req.param("id"));
     if (!room) return c.json({ error: "房间不存在" }, 404);

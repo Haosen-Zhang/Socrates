@@ -23,6 +23,7 @@
     "exceljs": "4.4.0",
     "fflate": "0.8.3",
     "hono": "^4",
+    "image-size": "2.4.0",
     "smol-toml": "^1.7.0",
     "zod": "^4.0.0"
   }

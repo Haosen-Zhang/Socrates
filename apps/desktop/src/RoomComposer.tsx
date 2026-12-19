@@ -322,7 +322,7 @@ export default function RoomComposer({
       {work&&handshake&&<InteractionHistory path={interactionPath} handshake={handshake} en={en} roomId={session.id} revision={interactionRevision}/>}
       </div>
       <ResizableComposer label={t("composer_resize")}>
-        <textarea
+        <textarea data-conversation-draft
           aria-label={t("task_prompt_label")}
           className="pixel-composer-input min-h-16 flex-1 resize-none bg-transparent p-2 text-sm outline-none"
           value={draft}

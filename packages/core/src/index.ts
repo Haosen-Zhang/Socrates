@@ -18,6 +18,7 @@ export * from "./tool-repeat";
 export * from "./permissions";
 export * from "./approvals";
 export * from "./workspace";
+export * from "./file-preview";
 export * from "./runtime";
 export * from "./message-parts";
 export * from "./mcp";

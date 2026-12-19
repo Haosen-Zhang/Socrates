@@ -13,6 +13,8 @@ export default defineConfig(async () => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+  // Worker-only imports otherwise trigger a full page reload on first preview.
+  optimizeDeps: { include: ["fflate", "lowlight", "three", "pdfjs-dist/legacy/build/pdf.mjs"] },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

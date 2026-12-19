@@ -269,7 +269,7 @@ export function MemberConversation({ task, role, events, t, request, refresh, ba
               void send();
             }}
           >
-            <textarea
+            <textarea data-conversation-draft
               ref={input}
               maxLength={3000}
               readOnly={pending}

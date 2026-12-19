@@ -1,5 +1,6 @@
 import type {
   SceneVersion,
+  DialogueTurn,
   StudioConnection,
   StudioBindings,
   StudioSession,
@@ -14,6 +15,7 @@ export type Lang = (zh: string, en: string) => string;
 export type Level = "global" | "project" | "session";
 export interface View {
   session: StudioSession;
+  inherited?: DialogueTurn[];
   settings: Record<Level, StudioBindings>;
   versions: SceneVersion[];
   native: StudioConnection;

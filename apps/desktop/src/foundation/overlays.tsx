@@ -129,11 +129,11 @@ export function ConfirmationDialog({ open, onOpenChange, title, description, con
   );
 }
 
-export function Tooltip({ label, children }: { label: string; children: ReactElement }) {
+export function Tooltip({ label, children, disabled }: { label: string; children: ReactElement; disabled?: boolean }) {
   const { container, anchorRef } = usePortalHost();
   return (
     <BaseTooltip.Provider delay={450}>
-      <BaseTooltip.Root>
+      <BaseTooltip.Root disabled={disabled}>
         <BaseTooltip.Trigger ref={anchorRef} render={children} />
         <BaseTooltip.Portal container={container}>
           <BaseTooltip.Positioner sideOffset={7} className="foundation-tooltip-positioner">
