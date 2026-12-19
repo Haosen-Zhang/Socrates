@@ -1,13 +1,15 @@
-import FileExplorer from "./FileExplorer";
 import { PatchView } from "./PatchView";
 import type { WorkspaceGitDiff, WorkspaceGitStatus } from "@socrates/core";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../store";
 import { workspaceInspectionClient } from "./workspaceInspectionClient";
 import type { Handshake } from "../transport";
 import type { WorkspaceDockMode } from "./workspaceDockState";
 import WorkspaceDockTabs from "./WorkspaceDockTabs";
 import PanelResizeHandle from "../layout/PanelResizeHandle";
+
+// Document codecs and the file icon set are only needed when the tree opens.
+const FileExplorer = lazy(() => import("./FileExplorer"));
 
 function workspaceError(cause: unknown) {
   return cause instanceof Error ? cause.message : String(cause);
@@ -130,7 +132,9 @@ export default function WorkspaceDock({
         <div className="pixel-workspace-dock__overview">{overview}</div>
       ) : mode === "files" ? (
         handshake && workspaceId ? (
-          <FileExplorer key={workspaceId} hs={handshake} workspace={workspaceId} />
+          <Suspense fallback={<div className="pixel-workspace-dock__empty">{t("loading")}</div>}>
+            <FileExplorer key={workspaceId} hs={handshake} workspace={workspaceId} />
+          </Suspense>
         ) : (
           <div className="pixel-workspace-dock__empty">{t("workspace_required_for_tools")}</div>
         )

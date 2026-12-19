@@ -17,7 +17,7 @@ export function currentDraft() {
   );
 }
 
-export async function copyAction(text: string) {
+export async function copyAction(text: string | Promise<string>) {
   const ok = await copyText(text);
   notify(tr(useStore.getState().lang, ok ? "action_copied" : "action_copy_failed"));
 }

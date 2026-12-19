@@ -212,7 +212,7 @@ export function useConversationMenu() {
             label: t("conversation_markdown"),
             icon: FileText,
             hotkey: "M",
-            run: () => void attempt(async () => copyAction(await item.markdown())),
+            run: () => void attempt(() => copyAction(item.markdown())),
           },
           {
             label: t("conversation_directory"),

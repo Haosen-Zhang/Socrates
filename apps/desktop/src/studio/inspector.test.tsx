@@ -11,6 +11,7 @@ import { staticSvg, tablePreview } from "../workspace/staticDocuments";
 import { officeText } from "../workspace/office";
 import { revealLabel } from "../sidebar/revealInFinder";
 import { conversationLink, parseConversationLink } from "../window/conversationLinks";
+import { copyText } from "../clipboard";
 import { blockWebviewShortcuts } from "../foundation/TextActions";
 
 const encode = (value: string) => new TextEncoder().encode(value).slice().buffer;
@@ -262,4 +263,51 @@ test("tables keep leading zeros, quoted text and multiline cells without evaluat
   expect(tablePreview("data.csv", "a,".repeat(70000))).toBeNull();
   expect(staticSvg("pic.svg", "<!DOCTYPE svg><svg/>")).toBeNull();
   expect(staticSvg("pic.svg", '<?xml-stylesheet href="external"?><svg/>')).toBeNull();
+});
+
+test("deferred path and Markdown copies start during the click and never copy a failed lookup", async () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const item = Object.getOwnPropertyDescriptor(globalThis, "ClipboardItem");
+  const writes: string[] = [];
+  let invoked = false;
+  class Item {
+    constructor(public data: Record<string, Promise<Blob>>) {}
+  }
+  try {
+    Object.defineProperty(globalThis, "ClipboardItem", { value: Item, configurable: true });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        async write(items: Item[]) {
+          invoked = true;
+          const text = await items[0]!.data["text/plain"]!;
+          writes.push(await text.text());
+        },
+        async writeText(text: string) {
+          writes.push(text);
+        },
+      },
+    });
+    let verified = false;
+    const copy = copyText(
+      Promise.resolve().then(() => {
+        verified = true;
+        return "/项目/场景 A.blend";
+      }),
+    );
+    expect(invoked).toBeTrue();
+    expect(verified).toBeFalse();
+    expect(await copy).toBeTrue();
+    await expect(copyText(Promise.reject(Error("workspace_preview_denied")))).rejects.toThrow(
+      "workspace_preview_denied",
+    );
+    Object.defineProperty(globalThis, "ClipboardItem", { value: undefined, configurable: true });
+    expect(await copyText(Promise.resolve("## Text"))).toBeTrue();
+    expect(writes).toEqual(["/项目/场景 A.blend", "## Text"]);
+  } finally {
+    if (original) Object.defineProperty(navigator, "clipboard", original);
+    else Reflect.deleteProperty(navigator, "clipboard");
+    if (item) Object.defineProperty(globalThis, "ClipboardItem", item);
+    else Reflect.deleteProperty(globalThis, "ClipboardItem");
+  }
 });

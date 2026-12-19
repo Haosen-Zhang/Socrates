@@ -206,9 +206,9 @@ export default function FileExplorer({ hs, workspace }: { hs: Handshake; workspa
     const opened = expanded.has(file);
     const withLocation = async (reveal: boolean) => {
       try {
-        const location = await api.location(hs, workspace, file);
-        if (reveal) await revealPathInFinder(location.path);
-        else await copyAction(location.path);
+        const location = api.location(hs, workspace, file);
+        if (reveal) await revealPathInFinder((await location).path);
+        else await copyAction(location.then((entry) => entry.path));
       } catch {
         notify(t(reveal ? "action_reveal_failed" : "action_copy_failed"));
       }
