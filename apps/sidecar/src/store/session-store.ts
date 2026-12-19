@@ -1,3 +1,4 @@
+import { sessionText } from "./public-text";
 import { ConversationMemoryStore } from "./conversation-memory-store";
 import type { Database } from "bun:sqlite";
 import type { HistoryStore } from "./history-store";
@@ -485,11 +486,7 @@ export class SessionStore {
   async forkChat(sessionId: string, title: string): Promise<ConversationSession> {
     const source = this.get(sessionId);
     if (!source || source.kind !== "chat" || source.archived) throw Error("session_not_found");
-    const messages = this.listMessages(sessionId).filter(m =>
-      m.kind === "text" && (m.role === "user" || m.role === "assistant") && m.content.trim()
-    );
-    if (messages.length > 1000 || messages.reduce((n,m)=>n+m.content.length,0)>4*1024*1024)
-      throw Error("studio_transcript_limit");
+    const messages = sessionText(this.db, sessionId);
     const next = this.create({
       title, kind:"chat", mode:"chat", primaryAgentId:source.primaryAgentId, agents:source.agents,
     }, id=>{ this.db.query("UPDATE sessions SET archived=1 WHERE id=?").run(id); });

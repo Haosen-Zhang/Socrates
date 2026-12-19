@@ -63,6 +63,7 @@ import {
   resolveDraftToolPolicy,
   shouldAutoApproveStudioTool,
   stepApprovalKey,
+  windowToolGrants,
   useStudioPreferences,
   type StudioToolPolicy,
 } from "./toolPolicy";
@@ -376,14 +377,6 @@ function Session({
   const update = useCallback((patch: Partial<Draft>) => edit((old) => ({ ...old, ...patch })), []);
 
   const toolPolicy = resolveDraftToolPolicy(draft);
-  const handleChangeToolPolicy = useCallback(
-    (nextPolicy: StudioToolPolicy) => {
-      setDefaultToolPolicy(nextPolicy);
-      update({ toolPolicy: nextPolicy, workspaceTools: isToolsEnabled(nextPolicy) });
-    },
-    [setDefaultToolPolicy, update],
-  );
-
   const attempt = async (fn: () => Promise<void>) => {
     working(true);
     fail("");
@@ -419,7 +412,8 @@ function Session({
     if (focusPane !== "none") sessionStorage.setItem("studio-focus." + session.id, focusPane);
     if (firstTurn) {
       try {
-        await dispatchTurn(request, session.id, "messages", firstTurn);
+        const sent = await dispatchTurn(request, session.id, "messages", firstTurn);
+        windowToolGrants.set(sent, toolPolicy);
         sessionStorage.setItem(
           "studio." + session.id,
           JSON.stringify({ ...draft, text: "", documents: [], refs: [], target: "conversation" }),
@@ -441,6 +435,16 @@ function Session({
   }
 
   const { task, events, control, refresh, list, partial } = useRuns(hs, id, request, load, choose, fail);
+  const taskPolicy = windowToolGrants.policy(task);
+  const handleChangeToolPolicy = useCallback(
+    (nextPolicy: StudioToolPolicy) => {
+      if (task?.status === "running") windowToolGrants.set(task, nextPolicy);
+      setDefaultToolPolicy(nextPolicy);
+      update({ toolPolicy: nextPolicy, workspaceTools: isToolsEnabled(nextPolicy) });
+    },
+    [task, setDefaultToolPolicy, update],
+  );
+
   const [member, openMember] = useState<{ taskId: string; role: StudioRole }>();
   const person =
     member && task?.mode === "swarm" && member.taskId === task.id && task.roles[member.role] ? member.role : undefined;
@@ -498,19 +502,19 @@ function Session({
     const next = new Set(autoApprovingKeys);
     if (task?.status === "running" && task.toolSteps?.length) {
       for (const step of task.toolSteps) {
-        if (shouldAutoApproveStudioTool(toolPolicy, step)) {
+        if (shouldAutoApproveStudioTool(taskPolicy, step)) {
           const key = stepApprovalKey(task.id, task.epoch, step.id);
           if (!autoFailedRef.current.has(key)) next.add(key);
         }
       }
     }
     return next;
-  }, [autoApprovingKeys, task, toolPolicy]);
+  }, [autoApprovingKeys, task, taskPolicy]);
 
   useEffect(() => {
     if (!id || !task || task.status !== "running" || !task.toolSteps?.length) return;
     const candidates = task.toolSteps.filter((step) => {
-      if (!shouldAutoApproveStudioTool(toolPolicy, step)) return false;
+      if (!shouldAutoApproveStudioTool(taskPolicy, step)) return false;
       const key = stepApprovalKey(task.id, task.epoch, step.id);
       return !autoInFlightRef.current.has(key) && !autoFailedRef.current.has(key);
     });
@@ -524,6 +528,7 @@ function Session({
       void (async () => {
         try {
           await request<{ preview: string }>(toolPath + "/" + step.id);
+          if (!shouldAutoApproveStudioTool(windowToolGrants.policy(task), step)) return;
           await request(toolPath, { id: step.id, epoch: task.epoch, decision: "allow" });
           await refresh(task.id);
         } catch (e) {
@@ -540,7 +545,7 @@ function Session({
         }
       })();
     }
-  }, [id, task, toolPolicy, request, refresh]);
+  }, [id, task, taskPolicy, request, refresh]);
 
   const onSelectLeadModel = useCallback(
     async (binding: StudioBinding) => {
@@ -634,7 +639,8 @@ function Session({
               limit,
               confirm: true,
             };
-        await dispatchTurn(request, id, conversation ? "messages" : "tasks", body);
+        const sent = await dispatchTurn(request, id, conversation ? "messages" : "tasks", body);
+        windowToolGrants.set(sent, toolPolicy);
         update({ text: "", objects: [], region: undefined, refs: [], documents: [] });
         await refresh();
       }
@@ -1165,7 +1171,8 @@ function Session({
                   <Conversation
                     list={messages}
                     inherited={data?.inherited}
-                    {...{ t, partial, busy, restore, inspect, request, refresh, toolPolicy }}
+                    {...{ t, partial, busy, restore, inspect, request, refresh }}
+                    toolPolicy={taskPolicy}
                     autoApprovingKeys={effectiveAutoKeys}
                     onChangeToolPolicy={handleChangeToolPolicy}
                     project={projectDisplayPath}

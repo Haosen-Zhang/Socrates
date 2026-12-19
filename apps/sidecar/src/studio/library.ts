@@ -1,3 +1,4 @@
+import { legacyText, maxTranscriptBytes, maxTranscriptMessages, sessionText } from "../store/public-text";
 import { SessionStore } from "../store/session-store";
 import { z } from "zod";
 import { isStudioTaskActive, isReusableProjectWorkspace, type DialogueTurn, type StudioTask } from "@socrates/core";
@@ -31,7 +32,7 @@ export function inheritedDialogue(store: StudioStore, id: string): DialogueTurn[
 export function publicDialogue(store: StudioStore, id: string): DialogueTurn[] {
   store.session(id);
   const result = inheritedDialogue(store, id);
-  let size = JSON.stringify(result).length;
+  let size = Buffer.byteLength(JSON.stringify(result));
   const rows = store.db.query<{ body: string }, [string]>(
     "SELECT body FROM studio_tasks WHERE session_id=? ORDER BY rowid",
   );
@@ -42,8 +43,8 @@ export function publicDialogue(store: StudioStore, id: string): DialogueTurn[] {
       assistant: task.review ?? "",
       context: task.base === null && task.status === "ready" && !!task.review && !task.toolSteps?.length,
     };
-    size += JSON.stringify(turn).length + 1;
-    if (size > 4 * 1024 * 1024 || result.length >= 1000) throw Error("studio_transcript_limit");
+    size += Buffer.byteLength(JSON.stringify(turn)) + 1;
+    if (size > maxTranscriptBytes || result.length >= maxTranscriptMessages) throw Error("studio_transcript_limit");
     result.push(turn);
   }
   return result;
@@ -158,19 +159,9 @@ export function convertRoom(store: StudioStore, request: z.infer<typeof convertS
         }
       } else if (!session?.workspaceId || workspace !== session.workspaceId) throw Error("studio_project_unavailable");
 
-      const messages = session
-        ? sessions.listMessages(id).filter((m) => m.kind === "text" && (m.role === "user" || m.role === "assistant"))
-        : db
-            .query<
-              { role: string; content: string },
-              [string]
-            >("SELECT role,content FROM messages WHERE room_id=? AND role IN ('user','agent') ORDER BY created_at,rowid")
-            .all(id);
+      const messages = session ? sessionText(db, id) : legacyText(db, id);
       const turns: DialogueTurn[] = [];
-      let length = 0;
       for (const m of messages) {
-        length += m.content.length;
-        if (length > 4 * 1024 * 1024 || turns.length >= 1000) throw Error("studio_transcript_limit");
         if (m.role === "user") turns.push({ user: m.content, assistant: "", context: false });
         else {
           const latest = turns.at(-1);
@@ -181,8 +172,10 @@ export function convertRoom(store: StudioStore, request: z.infer<typeof convertS
           } else turns.push({ user: "", assistant: m.content, context: false });
         }
       }
+      const transcript = JSON.stringify(turns);
+      if (Buffer.byteLength(transcript) > maxTranscriptBytes) throw Error("studio_transcript_limit");
       const next = store.create(workspace, title, null);
-      db.query("INSERT INTO studio_inherited_dialogue VALUES(?,?)").run(next.id, JSON.stringify(turns));
+      db.query("INSERT INTO studio_inherited_dialogue VALUES(?,?)").run(next.id, transcript);
       return { id: next.id, workspaceId: workspace };
     })
     .immediate();

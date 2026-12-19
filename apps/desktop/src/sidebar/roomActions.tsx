@@ -1,4 +1,4 @@
-import type { ConversationSession, SessionMessage, StoredMessage, WorkspaceRecord } from "@socrates/core";
+import type { ConversationSession, WorkspaceRecord } from "@socrates/core";
 import { useEffect, useState, type MouseEvent } from "react";
 import { FolderSearch, Settings2, Trash2 } from "lucide-react";
 import { useStore, useT } from "../store";
@@ -146,15 +146,9 @@ export function useRoomActions(
       extras,
       markdown: async () => {
         const hs = useStore.getState().handshake!;
-        const messages = await sidecarFetch(hs, "/" + source + "s/" + id + "/messages").then(
-          requireOk<(StoredMessage | SessionMessage)[]>,
+        const turns = await sidecarFetch(hs, "/studio/transcript/" + source + "/" + id).then(
+          requireOk<{ user: string; assistant: string }[]>,
         );
-        const turns = messages.flatMap((m) => {
-          if ("kind" in m && m.kind !== "text") return [];
-          if (m.role === "user") return [{ user: m.content, assistant: "" }];
-          if (m.role === "assistant" || m.role === "agent") return [{ user: "", assistant: m.content }];
-          return [];
-        });
         return conversationMarkdown(entry.name, turns, { user: t("conversation_user"), assistant: "Socrates" });
       },
     });

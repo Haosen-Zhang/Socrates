@@ -30,3 +30,11 @@ SOFTWARE.
 ```
 
 Multica remains a source/behavior reference only. Its source, styling, icons and documentation images are not included in the Socrates product. See [reuse decisions](reuse-decisions.md) for candidate versions, original licenses and decisions.
+
+## Workspace browser and conversation actions
+
+The [bundled notices](../apps/desktop/public/workspace-licenses.txt) include the licenses for the packages used by this feature. The build ships the text at `workspace-licenses.txt`.
+
+- File icons come from [React Symbols](https://github.com/pheralb/react-symbols) 1.4.2, based on Miguel Solorio's [Symbols](https://github.com/miguelsolorio/vscode-symbols), and [Lucide](https://github.com/lucide-icons/lucide). The tree uses TanStack Virtual. Menus use Base UI.
+- Text and document previews use lowlight with highlight.js, react-markdown with remark-gfm, Papa Parse, fflate, PDF.js and image-size. The fixed-camera renderer uses Three.js with locally bounded geometry decoders.
+- Window routing uses the official Tauri Deep Linking and Single Instance plugins.

@@ -1,3 +1,4 @@
+import { legacyText, sessionText } from "../store/public-text";
 import { convertRoom, convertSchema, inheritedDialogue, navigationSchema, organize, publicDialogue } from "./library";
 import { toolDecision } from "./tool-loop";
 import { bindingSchema, messageSchema } from "./conversation";
@@ -52,6 +53,15 @@ export function studioRoutes(store: StudioStore, manager?: RuntimeManager) {
   app.post("/:session/navigation", async c => {
     const update=navigationSchema.parse(await c.req.json());
     return c.json(organize(store,c.req.param("session"),update));
+  });
+  app.get("/transcript/:source/:id", (c) => {
+    const source = z.enum(["session", "room"]).parse(c.req.param("source"));
+    const key = id.parse(c.req.param("id"));
+    const rows = source === "session" ? sessionText(store.db, key) : legacyText(store.db, key);
+    c.header("Cache-Control", "no-store");
+    return c.json(rows.map(({ role, content }) => role === "user"
+      ? { user: content, assistant: "" }
+      : { user: "", assistant: content }));
   });
   app.get("/:session/transcript", c=>{
     c.header("Cache-Control","no-store");

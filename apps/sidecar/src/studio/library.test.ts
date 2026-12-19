@@ -1,3 +1,6 @@
+import { MemorySecrets } from "../secrets";
+import { roomRoutes } from "../rooms";
+import { maxTranscriptBytes } from "../store/public-text";
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -239,4 +242,90 @@ test("a Work binding protects its Native room from a move", () => {
   ).toThrow("studio_room_bound");
   expect(sessions.get(room.id)?.archived).toBeFalse();
   expect(store.list(other)).toHaveLength(0);
+});
+
+test("export, fork and move only project completed text, without resolving private parts", async () => {
+  const { db, store, other } = project();
+  const sessions = new SessionStore(db);
+  const chat = sessions.create({ kind: "chat", mode: "chat", title: "Chat", ...member });
+  const put = (content: string, status: string, kind = "text") => {
+    const id = crypto.randomUUID();
+    db.query(
+      "INSERT INTO session_messages(id,session_id,role,author_id,content,status,kind,created_at) VALUES (?,?,'assistant','a',?,?,?,'now')",
+    ).run(id, chat.id, content, status, kind);
+    return id;
+  };
+  const key = put("final", "completed");
+  // Broken private metadata must not even be queried for plain-text operations.
+  db.query(
+    "INSERT INTO message_parts(id, message_id, ordinal, type, metadata_json) VALUES ('part',?,0,'image','{broken')",
+  ).run(key);
+  put("stream", "running");
+  put("failed", "failed");
+  put("private", "completed", "tool_call");
+  const app = studioRoutes(store);
+  const transcript = () => app.request("/transcript/session/" + chat.id);
+  const res = await transcript();
+  expect(res.headers.get("cache-control")).toBe("no-store");
+  expect(await res.json()).toEqual([{ user: "", assistant: "final" }]);
+  const fork = await sessions.forkChat(chat.id, "Fork");
+  expect(sessions.listMessages(fork.id).map((m) => m.content)).toEqual(["final"]);
+  put("树".repeat(Math.ceil(maxTranscriptBytes / 3)), "completed");
+  expect((await transcript()).status).toBe(409);
+  await expect(sessions.forkChat(chat.id, "Large")).rejects.toThrow("studio_transcript_limit");
+  expect(() =>
+    convertRoom(store, {
+      source: "session",
+      id: chat.id,
+      action: "move",
+      title: "Moved",
+      workspace: other,
+      confirm: true,
+    }),
+  ).toThrow("studio_transcript_limit");
+  expect(sessions.get(chat.id)?.archived).toBeFalse();
+  expect(store.list(other)).toHaveLength(0);
+  expect(
+    sessions
+      .list()
+      .map((s) => s.title)
+      .sort(),
+  ).toEqual(["Chat", "Fork"]);
+});
+
+test("older room forks are independent, exclude task identities and reject unbounded histories", async () => {
+  const { db, store } = project();
+  const room = crypto.randomUUID();
+  db.query("INSERT INTO rooms(id,name,created_at,updated_at) VALUES (?,'Chat','now','now')").run(room);
+  const add = db.query(
+    "INSERT INTO messages(id,room_id,role,content,task_id,created_at) VALUES (?,?,'agent','reply','old-task','now')",
+  );
+  add.run(crypto.randomUUID(), room);
+  const app = roomRoutes(db, new MemorySecrets(), async function* () {
+    throw Error("no inference");
+  });
+  const fork = () => app.request("/" + room + "/fork", { method: "POST", body: JSON.stringify({ title: "Fork" }) });
+  const next = await fork();
+  expect(next.status).toBe(201);
+  const clone = (await next.json()) as { id: string };
+  expect(db.query("SELECT content,task_id FROM messages WHERE room_id=?").all(clone.id)).toEqual([
+    { content: "reply", task_id: null },
+  ]);
+  const inspect = () => studioRoutes(store).request("/transcript/room/" + room);
+  expect(await (await inspect()).json()).toEqual([{ user: "", assistant: "reply" }]);
+  db.transaction(() => {
+    for (let i = 0; i < 1000; i++) add.run(crypto.randomUUID(), room);
+  })();
+  expect((await inspect()).status).toBe(409);
+  expect((await fork()).status).toBe(409);
+  expect(db.query("SELECT id FROM rooms").all()).toHaveLength(2);
+});
+
+test("the most recent reusable context fits 12 complete turns and 24,000 characters", () => {
+  const rows = Array.from({ length: 20 }, (_, i) => ({ user: String(i), assistant: "reply", context: true }));
+  expect(recentDialogue([], rows).map((r) => r.user)).toEqual(rows.slice(-12).map((r) => r.user));
+  rows.at(-1)!.assistant = "a".repeat(32000);
+  const result = recentDialogue([], rows);
+  expect(result).toHaveLength(1);
+  expect(result[0]!.user.length + result[0]!.assistant.length).toBe(24000);
 });

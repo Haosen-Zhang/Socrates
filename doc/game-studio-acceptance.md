@@ -1,5 +1,7 @@
 # Work 对话与场景工作台复验
 
+文件树、轻量模型预览、选区引用和会话菜单的验收步骤见[项目文件预览和会话操作](workspace-preview.md)。
+
 只想聊天可直接看[直接发消息](#直接发消息)，无需 Blender 或 UE。离线验收以项目根目录为起点，需要 Bun 1.4.5 和 Node 24。场景与引擎脚本另需 Blender 4.3.x 和 Python 3.11 或更新版本。启动 Tauri 开发版另需 Rust stable，macOS 需 Xcode 命令行工具，Windows 需 MSVC C++ 构建工具与 WebView2。仅导入自己信任的、已保存且已打包外部资源的工程。后台渲染禁用自动脚本，但 Blender 文件解析器仍是本地程序。
 
 ## 先做离线验收

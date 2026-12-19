@@ -180,6 +180,7 @@ export async function dispatchTurn(
   const serialized = JSON.stringify(body);
   const requestId = last?.body === serialized && last.endpoint === endpoint ? last.request : crypto.randomUUID();
   storage.setItem(key, JSON.stringify({ request: requestId, body: serialized, endpoint }));
-  await request(id + "/" + endpoint, { ...body, request: requestId });
+  const task = await request<StudioTask>(id + "/" + endpoint, { ...body, request: requestId });
   storage.removeItem(key);
+  return task;
 }
