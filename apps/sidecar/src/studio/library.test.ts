@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../db";
@@ -194,6 +194,14 @@ test("Chat fork has its own durable history, and moving to Work leaves the archi
   const journal = readFileSync(history.roomPath(branch.id), "utf8");
   expect(journal).not.toContain("private");
   expect(journal.trim().split("\n")).toHaveLength(2);
+  // All desktop platforms must preserve a fork across staging, rollback and recovery.
+  const staged = await history.stageSessionDeletion(branch.id);
+  expect(existsSync(history.roomPath(branch.id))).toBeFalse();
+  staged.rollback();
+  expect(readFileSync(history.roomPath(branch.id), "utf8")).toBe(journal);
+  await history.stageSessionDeletion(branch.id);
+  await new HistoryStore(db, join(root, "history")).bootstrapAll();
+  expect(readFileSync(history.roomPath(branch.id), "utf8")).toBe(journal);
   const moved = convertRoom(store, {
     action: "move",
     source: "session",

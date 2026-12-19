@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { closeSync, constants, existsSync, fdatasyncSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fdatasyncSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, writeSync } from "node:fs";
+import { createHistoryFile, moveHistoryEntry, syncHistoryDirectory } from "./history-files";
 import { dirname, join } from "node:path";
 import type { AppendMessageInput, HistoryRecord, MessagePart } from "@socrates/core";
 
@@ -107,30 +108,28 @@ export class HistoryStore {
       const staged = join(deletingRoot, crypto.randomUUID());
       const markerPath = join(source, ".deletion.json");
       mkdirSync(deletingRoot, { recursive: true });
-      writeFileSync(markerPath, JSON.stringify({ sessionId }), { flag: "wx" });
-      fsyncFile(markerPath);
-      fsyncDirectory(source);
+      createHistoryFile(markerPath, JSON.stringify({ sessionId }));
       try {
-        renameSync(source, staged);
+        moveHistoryEntry(source, staged);
       } catch (error) {
         rmSync(markerPath, { force: true });
-        fsyncDirectory(source);
+        syncHistoryDirectory(source);
         throw error;
       }
-      fsyncDirectory(this.historyDir);
-      fsyncDirectory(deletingRoot);
+      syncHistoryDirectory(this.historyDir);
+      syncHistoryDirectory(deletingRoot);
       return {
         commit: () => {
           rmSync(staged, { recursive: true, force: true });
-          fsyncDirectory(deletingRoot);
+          syncHistoryDirectory(deletingRoot);
         },
         rollback: () => {
           if (!existsSync(staged)) return;
-          renameSync(staged, source);
+          moveHistoryEntry(staged, source);
           rmSync(join(source, ".deletion.json"), { force: true });
-          fsyncDirectory(source);
-          fsyncDirectory(this.historyDir);
-          fsyncDirectory(deletingRoot);
+          syncHistoryDirectory(source);
+          syncHistoryDirectory(this.historyDir);
+          syncHistoryDirectory(deletingRoot);
         },
       };
     });
@@ -547,11 +546,11 @@ export class HistoryStore {
             : null;
           if (sessionExists && marker.sessionId === entry.name) {
             rmSync(markerPath, { force: true });
-            fsyncDirectory(live);
-            fsyncDirectory(this.historyDir);
+            syncHistoryDirectory(live);
+            syncHistoryDirectory(this.historyDir);
           } else if (marker.sessionId === entry.name) {
             rmSync(live, { recursive: true, force: true });
-            fsyncDirectory(this.historyDir);
+            syncHistoryDirectory(this.historyDir);
           }
         } catch {
           // Keep malformed markers intact for manual recovery.
@@ -570,20 +569,20 @@ export class HistoryStore {
         if (sessionExists) {
           const destination = join(this.historyDir, marker.sessionId);
           if (existsSync(destination)) throw new Error("history_deletion_restore_conflict");
-          renameSync(staged, destination);
+          moveHistoryEntry(staged, destination);
           rmSync(join(destination, ".deletion.json"), { force: true });
-          fsyncDirectory(destination);
-          fsyncDirectory(this.historyDir);
-          fsyncDirectory(deletingRoot);
+          syncHistoryDirectory(destination);
+          syncHistoryDirectory(this.historyDir);
+          syncHistoryDirectory(deletingRoot);
         } else {
           rmSync(staged, { recursive: true, force: true });
-          fsyncDirectory(deletingRoot);
+          syncHistoryDirectory(deletingRoot);
         }
       } catch {
         // Keep malformed or conflicting staged data intact for manual recovery.
       }
     }
-    fsyncDirectory(this.historyDir);
+    syncHistoryDirectory(this.historyDir);
   }
 
   private readRecord(sessionId: string, recordId: string): HistoryRecord {
@@ -709,25 +708,20 @@ function appendDurably(path: string, record: HistoryRecord): { offset: number; l
   const existed = existsSync(path);
   const offset = existed ? statSync(path).size : 0;
   const line = Buffer.from(`${JSON.stringify(record)}\n`, "utf8");
-  const fd = openSync(path, constants.O_CREAT | constants.O_APPEND | constants.O_WRONLY, 0o600);
-  try {
-    let written = 0;
-    while (written < line.byteLength) written += writeSync(fd, line, written);
-    fdatasyncSync(fd);
-  } finally { closeSync(fd); }
   if (!existed) {
-    fsyncDirectory(parentPath);
-    if (!parentExisted) fsyncDirectory(dirname(parentPath));
+    createHistoryFile(path, line);
+    if (!parentExisted) syncHistoryDirectory(dirname(parentPath));
+  } else {
+    const fd = openSync(path, constants.O_APPEND | constants.O_WRONLY);
+    try {
+      let written = 0;
+      while (written < line.byteLength) {
+        const count = writeSync(fd, line, written, line.byteLength - written);
+        if (!count) throw Error("history_short_write");
+        written += count;
+      }
+      fdatasyncSync(fd);
+    } finally { closeSync(fd); }
   }
   return { offset, length: line.byteLength };
-}
-
-function fsyncDirectory(path: string): void {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY);
-  try { fsyncSync(fd); } finally { closeSync(fd); }
-}
-
-function fsyncFile(path: string): void {
-  const fd = openSync(path, constants.O_RDONLY);
-  try { fsyncSync(fd); } finally { closeSync(fd); }
 }
