@@ -23,6 +23,7 @@ import { Activity, Fragment, memo, useCallback, useEffect, useMemo, useRef, useS
 import { open } from "@tauri-apps/plugin-dialog";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { copyText } from "./clipboard";
 import { MD_COMPONENTS } from "./markdownLink";
 import { useThrottledValue } from "./useThrottledValue";
 import { DEFAULT_WINDOW_SIZE, expandWindow, windowTail } from "./listWindow";
@@ -92,22 +93,6 @@ function AgentHeader({ name, model, duty, avatar }: { name?: string; model?: str
   );
 }
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // WKWebView 里 clipboard API 可能不可用，退回 execCommand
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
-  }
-}
-
 const DATE_LOCALE_OF: Record<string, string> = { "zh-CN": "zh-CN", "zh-TW": "zh-TW", en: "en-US" };
 
 type MessageActionTarget = Pick<StoredMessage | SessionMessage, "id" | "content" | "createdAt">;
@@ -175,7 +160,7 @@ const Bubble = memo(function Bubble({ m, busy, onRewind }: { m: StoredMessage; b
     return (
       // 任务的用户消息作为回放跳转锚点
       <div className="anim-msg group flex flex-col items-end" id={m.taskId ? `task-${m.taskId}` : undefined}>
-        <div className="max-w-[70%] rounded-lg bg-neutral-900 px-3 py-2 text-sm whitespace-pre-wrap text-white">
+        <div className="msg-selectable max-w-[70%] rounded-lg bg-neutral-900 px-3 py-2 text-sm whitespace-pre-wrap text-white">
           {m.content}
         </div>
         <MsgActions m={m} align="right" busy={busy} onRewind={onRewind} />
@@ -440,7 +425,7 @@ function SingleAgentSession({ chrome, onWorkbench }: SessionViewProps) {
               {messageReasoning.length > 0 && <PublicReasoningPanel summaries={messageReasoning} running={messageReasoning.some((summary) => summary.running)} />}
               <div className={`anim-msg group flex flex-col ${message.role === "user" ? "items-end" : "items-start"}`}>
                 {message.role === "assistant" && <SessionMessageAuthor message={message} roomSnapshot={author?.snapshot}/>}
-                <div className={`pixel-card max-w-[78%] p-3 text-sm ${message.role === "user" ? "whitespace-pre-wrap bg-violet-50" : "md-body bg-white"}`}>
+                <div className={`msg-selectable pixel-card max-w-[78%] p-3 text-sm ${message.role === "user" ? "whitespace-pre-wrap bg-violet-50" : "md-body bg-white"}`}>
                   {message.role === "user" ? message.content : <Markdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>{message.content}</Markdown>}
                   {message.parts.filter((part) => part.type !== "text" && part.type !== "reasoning_summary").length > 0 && <div className="mt-2 flex flex-wrap gap-2">
                     {message.parts.map((part, index) => part.type === "image"
@@ -1218,11 +1203,23 @@ export default function ChatPage({ onOpenSettings, settingsOpen=false }: { onOpe
     fullscreen: windowState.fullscreen,
     platform: windowState.platform,
   });
-  const toggleSidebar = () => {
+  const toggleSidebar = useCallback(() => {
     if (narrow) return setDrawer(value => !value);
     if (!config) return;
     void updateConfig({ sidebar: { ...config.sidebar, collapsed: !collapsed } });
-  };
+  }, [narrow, config, collapsed, updateConfig]);
+  // ⌘B / Ctrl+B toggles sidebar like modern IDE/harness clients.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
+        if (settingsOpen) return;
+        event.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [toggleSidebar, settingsOpen]);
   const chrome: RoomChromeControls = {
     sidebarHidden: !chromeLayout.sidebarVisible,
     toolbarMode: chromeLayout.toolbarMode,

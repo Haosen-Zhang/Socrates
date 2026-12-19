@@ -12,6 +12,8 @@ export function particlePointForClick(event: ParticleClick): { x: number; y: num
 export default function GlobalFxLayer() {
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
+      const uiTheme = document.documentElement.dataset.uiTheme;
+      if (uiTheme && uiTheme !== "pixel-1998") return;
       const point = particlePointForClick(event);
       if (point) pixelBurstAt(point.x, point.y);
     };

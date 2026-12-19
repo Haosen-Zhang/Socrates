@@ -6,6 +6,28 @@ import AgentEditor from "./AgentEditor";
 import { useT } from "./store";
 import { useStorePick } from "./selectors";
 import { sfx } from "./fx";
+import { useTransientFlag } from "./useTransientFlag";
+
+function AgentDeleteButton({ onDelete }: { onDelete: () => void }) {
+  const t = useT();
+  const [confirming, markConfirming] = useTransientFlag(3000);
+  return (
+    <button
+      type="button"
+      className="pixel-button pixel-button--danger px-2 py-1 text-xs"
+      onClick={() => {
+        if (!confirming) {
+          markConfirming();
+          return;
+        }
+        sfx.delete();
+        onDelete();
+      }}
+    >
+      {confirming ? t("confirm_delete") : t("delete")}
+    </button>
+  );
+}
 
 export default function AgentsSection({onOpenRoom}:{onOpenRoom?:()=>void}) {
   const { agents, providers, removeAgent, handshake, lang } = useStorePick(
@@ -69,15 +91,7 @@ export default function AgentsSection({onOpenRoom}:{onOpenRoom?:()=>void}) {
                 >
                   {t("edit")}
                 </button>
-                <button
-                  className="pixel-button pixel-button--danger px-2 py-1 text-xs"
-                  onClick={() => {
-                    sfx.delete();
-                    void removeAgent(agent.id);
-                  }}
-                >
-                  {t("delete")}
-                </button>
+                <AgentDeleteButton onDelete={() => void removeAgent(agent.id)} />
               </div>
             </article>
           ))}

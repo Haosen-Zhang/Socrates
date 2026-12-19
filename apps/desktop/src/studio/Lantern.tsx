@@ -1,6 +1,7 @@
 import { Engine } from "./Engine";
 import { useEffect, useState } from "react";
 import type { EditorStatus, LanternAsset, LanternRecipe, SceneVersion, StudioMode } from "@socrates/core";
+import { ConfirmationDialog } from "../foundation";
 import { sidecarFetch, type Handshake } from "../transport";
 import { Picture } from "./Art";
 import type { Request, Lang } from "./model";
@@ -67,7 +68,8 @@ export function Lantern({ t, id, base, request, hs, goal, mode }: Props) {
     [selected, pick] = useState(""),
     [params, edit] = useState(initial);
   const [pending, work] = useState(""),
-    [error, fail] = useState("");
+    [error, fail] = useState(""),
+    [confirmSuggest, setConfirmSuggest] = useState(false);
   const asset = items.find((a) => a.id === selected);
   useEffect(() => {
     let active = true;
@@ -183,17 +185,25 @@ export function Lantern({ t, id, base, request, hs, goal, mode }: Props) {
       </small>
       <div className="st-row">
         <button
+          type="button"
           disabled={!goal.trim() || !!pending}
-          onClick={() => {
-            if (
-              !window.confirm(
-                t(
-                  "调用已配置的建模角色提出参数，可能计费。继续吗？",
-                  "Request parameters from the configured role? Charges may apply.",
-                ),
-              )
-            )
-              return;
+          onClick={() => setConfirmSuggest(true)}
+        >
+          {t("用输入框内容建议参数", "Suggest from composer")} · {mode === "swarm" ? "Modeler" : "Executor"}
+        </button>
+        <ConfirmationDialog
+          open={confirmSuggest}
+          onOpenChange={setConfirmSuggest}
+          title={t("生成建模参数建议？", "Suggest modeling parameters?")}
+          description={t(
+            "将调用已配置的建模角色提出参数，可能消耗订阅或 API 额度。",
+            "Requests parameters from the configured role. Subscription or API charges may apply.",
+          )}
+          confirmLabel={t("开始建议", "Request")}
+          cancelLabel={t("取消", "Cancel")}
+          pending={!!pending}
+          onConfirm={() => {
+            setConfirmSuggest(false);
             void run(t("生成参数…", "Proposing…"), async () => {
               const response = await request<{ recipe: LanternRecipe }>(id + "/suggest", {
                 confirm: true,
@@ -206,9 +216,7 @@ export function Lantern({ t, id, base, request, hs, goal, mode }: Props) {
               edit(response.recipe);
             });
           }}
-        >
-          {t("用输入框内容建议参数", "Suggest from composer")} · {mode === "swarm" ? "Modeler" : "Executor"}
-        </button>
+        />
         <button
           className="primary"
           disabled={!!pending}

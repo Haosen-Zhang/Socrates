@@ -1,58 +1,69 @@
-import { StudioComposer } from "./StudioComposer";
-import { MemberConversation } from "./MemberConversation";
-import { Conversation } from "./Conversation";
-import { Lantern, Editor } from "./Lantern";
-import { Team } from "./Team";
 import {
   studioParticipants,
   studioWorkers,
-  type StudioWorker,
-  type StudioTask,
-  type StudioSession,
+  type SceneVersion,
+  type StudioBinding,
   type StudioRole,
+  type StudioSession,
+  type StudioTask,
   type StudioTurnMode,
+  type StudioWorker,
 } from "@socrates/core";
-import { Connections, Summary, active, Log, useRuns } from "./Runs";
-import { Activity, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
-import WindowRoomToolbar from "../window/WindowRoomToolbar";
-import type { WindowToolbarMode } from "../window/windowChrome";
-import { useT, useStore } from "../store";
-import { recall, remember, restoredScene } from "../work/workbench";
-import SceneStart, { SceneMark, type SceneLink } from "./SceneStart";
 import {
   Box,
   Camera,
   ChevronDown,
   FolderInput,
-  MessageSquare,
-  X,
   Maximize2,
+  MessageSquare,
   Minimize2,
   PanelRight,
   Plus,
   RotateCcw,
   Settings2,
+  X,
 } from "lucide-react";
-import { type SceneVersion } from "@socrates/core";
+import { Activity, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import { ConfirmationDialog } from "../foundation";
+import { clampPanelSize } from "../layout/panelResize";
 import { useStorePick } from "../selectors";
-import { sidecarFetch, requireOk, type Handshake } from "../transport";
+import { useStore, useT } from "../store";
+import { requireOk, sidecarFetch, type Handshake } from "../transport";
+import type { WindowToolbarMode } from "../window/windowChrome";
+import WindowRoomToolbar from "../window/WindowRoomToolbar";
+import { recall, remember, restoredScene } from "../work/workbench";
 import WorkspaceDock from "../workspace/WorkspaceDock";
 import type { WorkspaceDockMode } from "../workspace/workspaceDockState";
 import { Art, Picture } from "./Art";
+import { Conversation } from "./Conversation";
+import { Editor, Lantern } from "./Lantern";
+import { MemberConversation } from "./MemberConversation";
 import {
   api,
-  draftFor,
-  dispatchTurn,
   boundModels,
+  dispatchTurn,
+  draftFor,
   isConversation,
   messageBody,
   modelName,
   notice,
-  type View,
   type Draft,
   type Lang,
+  type View,
 } from "./model";
+import { active, Connections, Log, Summary, useRuns } from "./Runs";
+import SceneStart, { SceneMark, type SceneLink } from "./SceneStart";
+import { StudioComposer } from "./StudioComposer";
+import { Team } from "./Team";
+import {
+  isToolsEnabled,
+  resolveDraftToolPolicy,
+  shouldAutoApproveStudioTool,
+  stepApprovalKey,
+  useStudioPreferences,
+  type StudioToolPolicy,
+} from "./toolPolicy";
 import "./studio.css";
 
 interface StudioProps {
@@ -102,27 +113,42 @@ export function Studio(props: StudioProps) {
   const [attempt, retry] = useState(0);
   const [creating, create] = useState(false);
   const storageKey = "studio-current." + workspace;
+
   useEffect(() => {
     if (!workspace) return;
-    let active = true;
+    let activeFlag = true;
     wait(true);
     fail("");
     void request<SceneLink[]>("sessions?workspace=" + encodeURIComponent(workspace))
       .then((rows) => {
-        if (!active) return;
+        if (!activeFlag) return;
         list(rows);
         select(restoredScene(rows, recall(storageKey)));
       })
       .catch((cause) => {
-        if (active) fail(cause instanceof Error ? cause.message : String(cause));
+        if (activeFlag) fail(cause instanceof Error ? cause.message : String(cause));
       })
       .finally(() => {
-        if (active) wait(false);
+        if (activeFlag) wait(false);
       });
     return () => {
-      active = false;
+      activeFlag = false;
     };
   }, [request, workspace, storageKey, attempt]);
+
+  // ⌘⇧N / Ctrl+Shift+N starts a fresh conversation quickly.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        create(true);
+        onNavigate();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onNavigate]);
+
   const change = (id: string) => {
     select(id);
     remember(storageKey, id);
@@ -130,7 +156,10 @@ export function Studio(props: StudioProps) {
     create(false);
     onNavigate();
   };
+
   const project = workspaces.find((item) => item.id === workspace);
+  const probeSessionId = selected || scenes[0]?.id;
+
   return (
     <div className="st st-surface">
       {navigation &&
@@ -141,8 +170,9 @@ export function Studio(props: StudioProps) {
             <div className="wb-section">
               <span>{t("会话", "Conversations")}</span>
               <button
+                type="button"
                 className="wb-icon"
-                title={t("新建会话", "New conversation")}
+                title={t("新建会话 (⌘⇧N)", "New conversation (⌘⇧N)")}
                 aria-label={t("新建会话", "New conversation")}
                 onClick={() => {
                   create(true);
@@ -154,6 +184,7 @@ export function Studio(props: StudioProps) {
             </div>
             {scenes.map((s) => (
               <button
+                type="button"
                 key={s.id}
                 className="wb-link"
                 title={s.title}
@@ -177,7 +208,7 @@ export function Studio(props: StudioProps) {
               ) : (
                 <>
                   <p role="alert">{notice(tr(error), t)}</p>
-                  <button className="primary" onClick={() => retry((value) => value + 1)}>
+                  <button type="button" className="primary" onClick={() => retry((value) => value + 1)}>
                     {tr("work_refresh")}
                   </button>
                 </>
@@ -189,6 +220,7 @@ export function Studio(props: StudioProps) {
             key="draft"
             {...props}
             id=""
+            probeSessionId={probeSessionId}
             t={t}
             onCancel={selected ? () => create(false) : undefined}
             onCreate={async (next) => {
@@ -206,7 +238,7 @@ export function Studio(props: StudioProps) {
         ))}
       {selected && (
         <Activity mode={creating ? "hidden" : "visible"}>
-          <Session key={selected} {...props} id={selected} t={t} />
+          <Session key={selected} {...props} id={selected} probeSessionId={selected} t={t} />
         </Activity>
       )}
     </div>
@@ -216,6 +248,7 @@ export function Studio(props: StudioProps) {
 function Session({
   hs,
   id,
+  probeSessionId,
   workspace,
   t,
   navigation,
@@ -226,7 +259,15 @@ function Session({
   onProject,
   onCreate,
   onCancel,
-}: StudioProps & { id: string; t: Lang; onCreate?: (next: StudioSession) => Promise<void>; onCancel?: () => void }) {
+}: StudioProps & {
+  id: string;
+  probeSessionId?: string;
+  t: Lang;
+  onCreate?: (next: StudioSession) => Promise<void>;
+  onCancel?: () => void;
+}) {
+  const { workspaces } = useStorePick("workspaces");
+  const { defaultToolPolicy, confirmBeforeSend, setDefaultToolPolicy } = useStudioPreferences();
   const [title, setTitle] = useState("");
   const [room, setRoom] = useState("");
   const draftKey = id || "new." + workspace;
@@ -235,54 +276,86 @@ function Session({
   const request = useMemo(() => api(hs), [hs]);
   const [data, set] = useState<View>();
   const [defaults, setDefaults] = useState<Omit<View["settings"], "session">>();
+
+  const loadDefaults = useCallback(async () => {
+    const result = await request<Omit<View["settings"], "session">>(
+      "defaults" + (workspace ? "?workspace=" + encodeURIComponent(workspace) : ""),
+    );
+    setDefaults(result);
+  }, [workspace, request]);
+
   useEffect(() => {
     if (id) return;
     let alive = true;
-    void request<Omit<View["settings"], "session">>(
-      "defaults" + (workspace ? "?workspace=" + encodeURIComponent(workspace) : ""),
-    )
-      .then((result) => {
-        if (alive) setDefaults(result);
-      })
-      .catch((e) => {
-        if (alive) fail(String(e));
-      });
+    void loadDefaults().catch((e) => {
+      if (alive) fail(String(e));
+    });
     return () => {
       alive = false;
     };
-  }, [workspace, request, id]);
-  const [busy, working] = useState(false),
-    [error, fail] = useState("");
-  const [current, choose] = useState(""),
-    [path, input] = useState(""),
-    [camera, focus] = useState("");
+  }, [id, loadDefaults]);
+
+  const [busy, working] = useState(false);
+  const [error, fail] = useState("");
+  const [current, choose] = useState("");
+  const [path, input] = useState("");
+  const [camera, focus] = useState("");
+  const [pendingConfirm, setPendingConfirm] = useState<{ title: string; description: string; onConfirm: () => void } | null>(null);
+  const [pendingRestore, setPendingRestore] = useState<StudioTask | null>(null);
+
   const [draft, edit] = useState<Draft>(() => {
+    const storedRaw = sessionStorage.getItem("studio." + draftKey);
     const initial = draftFor(draftKey);
+    if (!storedRaw && defaultToolPolicy !== "off") {
+      initial.toolPolicy = defaultToolPolicy;
+      initial.workspaceTools = true;
+    }
     if (!initial.target && id && recall("studio-view." + id) === "conversation") initial.target = "conversation";
     return initial;
   });
+
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    let frame = 0;
+    const onResize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setViewportWidth(window.innerWidth));
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", onResize);
+    };
+  }, []);
+
   const [wide, enlarge] = useState(false);
-  const [pane, tab] = useState<WorkspaceDockMode>(innerWidth >= 980 ? "overview" : "closed");
-  const [size, resize] = useState(Number(localStorage.getItem("studio-width")) || 400);
+  const [pane, tab] = useState<WorkspaceDockMode>(() => (window.innerWidth >= 980 ? "overview" : "closed"));
+  const [size, resize] = useState(() => Number(localStorage.getItem("studio-width")) || 400);
+  const maxDockWidth = Math.max(300, Math.floor(viewportWidth * 0.42));
+  const clampedDockWidth = clampPanelSize(size, 300, maxDockWidth);
   const [modeling, model] = useState(false);
   const [settings, configure] = useState(initialPane === "settings");
   const [filter, search] = useState("");
   const [history, setHistory] = useState<string[]>([]);
+
   const load = useCallback(async () => {
     const d = await request<View>(id);
     if (d.session.workspaceId !== workspace) throw Error("studio_project_changed");
     set(d);
     fail("");
   }, [id, workspace, request]);
+
   useEffect(() => {
     if (narrow) tab("closed");
   }, [narrow]);
+
   useEffect(() => {
     if (!id || !initialPane) return;
     sessionStorage.removeItem("studio-focus." + id);
     if (initialPane === "settings") tab("overview");
     if (initialPane === "import") importPanel(true);
   }, [id, initialPane]);
+
   useEffect(() => {
     if (id)
       void load()
@@ -294,11 +367,23 @@ function Session({
           }
         })
         .catch((e) => fail(String(e)));
-  }, [load]);
+  }, [id, load]);
+
   useEffect(() => {
     sessionStorage.setItem("studio." + draftKey, JSON.stringify(draft));
   }, [draft, draftKey]);
-  const update = (patch: Partial<Draft>) => edit((old) => ({ ...old, ...patch }));
+
+  const update = useCallback((patch: Partial<Draft>) => edit((old) => ({ ...old, ...patch })), []);
+
+  const toolPolicy = resolveDraftToolPolicy(draft);
+  const handleChangeToolPolicy = useCallback(
+    (nextPolicy: StudioToolPolicy) => {
+      setDefaultToolPolicy(nextPolicy);
+      update({ toolPolicy: nextPolicy, workspaceTools: isToolsEnabled(nextPolicy) });
+    },
+    [setDefaultToolPolicy, update],
+  );
+
   const attempt = async (fn: () => Promise<void>) => {
     working(true);
     fail("");
@@ -310,16 +395,28 @@ function Session({
       working(false);
     }
   };
-  async function startSession(focus: "settings" | "import" | "none", firstTurn?: ReturnType<typeof messageBody>) {
-    if (!onCreate) return;
+
+  async function startSession(
+    focusPane: "settings" | "import" | "none",
+    firstTurn?: ReturnType<typeof messageBody>,
+    initialBinding?: { role: StudioRole; binding: StudioBinding },
+  ) {
+    if (!onCreate) return undefined;
     const session = await request<StudioSession>("sessions", {
       workspace: workspace || null,
       room: room || null,
       title: title.trim() || draft.text.trim().split("\n")[0]?.slice(0, 48) || t("新对话", "New conversation"),
     });
+    if (initialBinding) {
+      await request(
+        session.id + "/bindings",
+        { level: "session", bindings: { [initialBinding.role]: initialBinding.binding } },
+        "PUT",
+      );
+    }
     sessionStorage.setItem("studio." + session.id, JSON.stringify(draft));
     sessionStorage.removeItem("studio." + draftKey);
-    if (focus !== "none") sessionStorage.setItem("studio-focus." + session.id, focus);
+    if (focusPane !== "none") sessionStorage.setItem("studio-focus." + session.id, focusPane);
     if (firstTurn) {
       try {
         await dispatchTurn(request, session.id, "messages", firstTurn);
@@ -332,21 +429,24 @@ function Session({
       }
     }
     await onCreate(session);
+    return session.id;
   }
+
   function showSettings() {
-    if (!id) return void attempt(() => startSession("settings"));
+    if (!id) return void attempt(async () => { await startSession("settings"); });
     configure(true);
     tab("overview");
     enlarge(false);
     onNavigate();
   }
+
   const { task, events, control, refresh, list, partial } = useRuns(hs, id, request, load, choose, fail);
   const [member, openMember] = useState<{ taskId: string; role: StudioRole }>();
   const person =
     member && task?.mode === "swarm" && member.taskId === task.id && task.roles[member.role] ? member.role : undefined;
   const [selectedPool, pick] = useState<StudioWorker[]>(["lookdev", "technical_artist"]);
-  const [concurrency, threads] = useState(3),
-    [budget, setBudget] = useState(32);
+  const [concurrency, threads] = useState(3);
+  const [budget, setBudget] = useState(32);
   const [limit, cap] = useState(2);
   const running = active(list[0]);
   const versions = data?.versions ?? [];
@@ -361,8 +461,9 @@ function Session({
   const pool: StudioWorker[] =
     conversation || selectedPool.includes("lookdev") ? selectedPool : ["lookdev", ...selectedPool];
   const roles = studioParticipants(mode, pool);
+  const leadRole = roles[0]!;
   const bindings = boundModels(data ?? (defaults ? { settings: { ...defaults, session: {} } } : undefined));
-  const lead = bindings[roles[0]!];
+  const lead = bindings[leadRole];
   const missing = roles.filter((role) => !bindings[role]);
   const messages = useMemo(() => list.filter((row) => row.base === null), [list]);
   const sceneTask = task?.base ? task : list.find((row) => row.base);
@@ -370,6 +471,86 @@ function Session({
   const prev =
     versions.find((v) => v.id === picked?.parent) ??
     (picked !== base ? base : versions.filter((v) => v !== picked).slice(-1)[0]);
+
+  // Frontend-driven auto-approval controller for Auto Read / Auto tool policies.
+  // Reuses the exact backend preview + decide endpoints with strict per-step deduplication.
+  const autoInFlightRef = useRef(new Set<string>());
+  const autoFailedRef = useRef(new Set<string>());
+  const [autoApprovingKeys, setAutoApprovingKeys] = useState<Set<string>>(() => new Set());
+  const effectiveAutoKeys = useMemo(() => {
+    const next = new Set(autoApprovingKeys);
+    if (task?.status === "running" && task.toolSteps?.length) {
+      for (const step of task.toolSteps) {
+        if (shouldAutoApproveStudioTool(toolPolicy, step)) {
+          const key = stepApprovalKey(task.id, task.epoch, step.id);
+          if (!autoFailedRef.current.has(key)) next.add(key);
+        }
+      }
+    }
+    return next;
+  }, [autoApprovingKeys, task, toolPolicy]);
+
+  useEffect(() => {
+    if (!id || !task || task.status !== "running" || !task.toolSteps?.length) return;
+    const candidates = task.toolSteps.filter((step) => {
+      if (!shouldAutoApproveStudioTool(toolPolicy, step)) return false;
+      const key = stepApprovalKey(task.id, task.epoch, step.id);
+      return !autoInFlightRef.current.has(key) && !autoFailedRef.current.has(key);
+    });
+    if (!candidates.length) return;
+
+    for (const step of candidates) {
+      const key = stepApprovalKey(task.id, task.epoch, step.id);
+      autoInFlightRef.current.add(key);
+      setAutoApprovingKeys((prevSet) => new Set(prevSet).add(key));
+      const toolPath = task.session + "/tasks/" + task.id + "/tools";
+      void (async () => {
+        try {
+          await request<{ preview: string }>(toolPath + "/" + step.id);
+          await request(toolPath, { id: step.id, epoch: task.epoch, decision: "allow" });
+          await refresh(task.id);
+        } catch (e) {
+          autoFailedRef.current.add(key);
+          fail(String(e));
+        } finally {
+          autoInFlightRef.current.delete(key);
+          setAutoApprovingKeys((prevSet) => {
+            if (!prevSet.has(key)) return prevSet;
+            const next = new Set(prevSet);
+            next.delete(key);
+            return next;
+          });
+        }
+      })();
+    }
+  }, [id, task, toolPolicy, request, refresh]);
+
+  const onSelectLeadModel = useCallback(
+    async (binding: StudioBinding) => {
+      if (id) {
+        const nextBindings = { ...data?.settings.session, [leadRole]: binding };
+        await request(id + "/bindings", { level: "session", bindings: nextBindings }, "PUT");
+        await load();
+        return;
+      }
+      if (probeSessionId) {
+        const level = workspace ? "project" : "global";
+        const currentLevel = (level === "project" ? defaults?.project : defaults?.global) ?? {};
+        await request(probeSessionId + "/bindings", { level, bindings: { ...currentLevel, [leadRole]: binding } }, "PUT");
+        await loadDefaults();
+        return;
+      }
+      await startSession("none", undefined, { role: leadRole, binding });
+    },
+    [id, data?.settings.session, leadRole, request, load, probeSessionId, workspace, defaults, loadDefaults],
+  );
+
+  const onEnsureProbeSession = useCallback(async () => {
+    if (id) return id;
+    if (probeSessionId) return probeSessionId;
+    return startSession("none");
+  }, [id, probeSessionId]);
+
   const select = (v: SceneVersion) => {
     openMember(undefined);
     model(false);
@@ -380,13 +561,16 @@ function Session({
     if (narrow) onNavigate();
     if (v.id !== picked?.id) update({ region: undefined, objects: [] });
   };
-  const adopt = async (v: SceneVersion) => {
+
+  const adopt = async (v: SceneVersion, recordHistory = true) => {
     await request(id + "/promote", { base: base?.id, target: v.id });
-    if (base) setHistory((h) => [base.id, ...h]);
+    if (recordHistory && base) setHistory((h) => [base.id, ...h]);
     select(v);
     await load();
   };
+
   const upload = async (file: File) => {
+    if (!id) throw Error(t("请先发送首条消息或创建会话后再附加图片。", "Send a message or create the session before attaching images."));
     if (!file.type.startsWith("image/") || file.size > 10 * 1024 * 1024 || draft.refs.length >= 6)
       throw Error(t("图片需小于 10 MB，最多 6 张", "Up to 6 images, 10 MB each"));
     const img = await requireOk<{ id: string; mediaType: string }>(
@@ -402,56 +586,19 @@ function Session({
     if (!/^image\/(png|jpeg|webp)$/.test(img.mediaType)) throw Error("studio_invalid_image");
     edit((d) => ({ ...d, refs: [...d.refs.filter((i) => i.id !== img.id), { id: img.id, name: file.name }] }));
   };
+
   const canSend =
     !!draft.text.trim() &&
     !busy &&
     !modeling &&
     (!id || !!data) &&
     (conversation ? !running : !!base && (running ? task?.phase !== "render" : picked === base));
-  const submit = () => {
-    if (!canSend) return;
-    if (!id && (missing.length || roles.some((role) => bindings[role]?.runtime === "native_ai_sdk" && !room)))
-      return showSettings();
-    if (!running && missing.length) {
-      showSettings();
-      fail(t("请先选择模型", "Select a model first") + " · " + missing.map((r) => modelName(r, t)).join(", "));
-      return;
-    }
-    const expected = Object.fromEntries(roles.map((r) => [r, bindings[r]!]));
-    const recipients = running
-      ? ""
-      : roles
-          .map((role) => {
-            const b = expected[role]!;
-            return modelName(role, t) + " · " + b.runtime + " / " + b.model;
-          })
-          .join("\n");
-    const warning = conversation
-      ? [
-          recipients,
-          draft.workspaceTools
-            ? t(
-                "工作区工具逐项审批。批准后会将结果交给请求模型，可能经协作报告传给本轮其他成员。最多调用 ",
-                "Each tool needs approval. Results go to the requesting model and may appear in reports to the team. Call limit: ",
-              ) + budget
-            : mode === "swarm"
-              ? t("本轮最多调用 ", "Call limit: ") + budget
-              : mode === "orchestrator"
-                ? t("本轮计划调用模型 3 次。", "This turn uses three model calls.")
-                : t("本轮调用主模型 1 次。", "This turn calls the selected model once."),
-          t(
-            "将发送本条消息、最近的公开对话和本次附件，可能消耗订阅或 API 额度。继续吗？",
-            "Send this message, recent public turns and selected attachments? Subscription or API charges may apply.",
-          ),
-          ...(draft.documents ?? []).map((d) => d.name),
-        ].join("\n\n")
-      : t(
-          "将按已选角色发送指令和场景图，可能消耗订阅或 API 费用。继续吗？",
-          "Share the instruction and scene images with the chosen roles? Subscription or API charges may apply.",
-        );
-    if (!window.confirm(warning)) return;
+
+  const executeSubmit = (expected: Record<string, StudioBinding>) => {
     if (!id)
-      return void attempt(() => startSession("none", messageBody(draft, expected, { pool, concurrency, budget })));
+      return void attempt(async () => {
+        await startSession("none", messageBody(draft, expected, { pool, concurrency, budget }));
+      });
     void attempt(async () => {
       if (running) await control("append", draft.text);
       else {
@@ -481,6 +628,59 @@ function Session({
       fail("");
     });
   };
+
+  const submit = () => {
+    if (!canSend) return;
+    if (!id && (missing.length || roles.some((role) => bindings[role]?.runtime === "native_ai_sdk" && !room)))
+      return showSettings();
+    if (!running && missing.length) {
+      showSettings();
+      fail(t("请先选择模型", "Select a model first") + " · " + missing.map((r) => modelName(r, t)).join(", "));
+      return;
+    }
+    const expected = Object.fromEntries(roles.map((r) => [r, bindings[r]!]));
+
+    if (confirmBeforeSend) {
+      const recipients = running
+        ? ""
+        : roles
+            .map((role) => {
+              const b = expected[role]!;
+              return modelName(role, t) + " · " + b.runtime + " / " + b.model;
+            })
+            .join("  |  ");
+      const description = conversation
+        ? [
+            recipients,
+            draft.workspaceTools
+              ? t("已开启工作区工具 · 调用上限 ", "Workspace tools active · Call limit: ") + budget
+              : mode === "swarm"
+                ? t("Swarm 协作 · 最多调用 ", "Swarm mode · Call limit: ") + budget
+                : mode === "orchestrator"
+                  ? t("Orchestrator 协作 · 计划调用 3 次", "Orchestrator mode · 3 model calls")
+                  : t("Direct 对话 · 调用主模型 1 次", "Direct mode · 1 model call"),
+            t("将发送本条消息、近期公开对话和本次附件。", "Sends this message, recent public turns and attachments."),
+          ]
+            .filter(Boolean)
+            .join("\n")
+        : t(
+            "将按已选角色发送指令和场景图，可能消耗订阅或 API 费用。",
+            "Shares this instruction and scene images with the selected roles.",
+          );
+      setPendingConfirm({
+        title: t("确认发送本轮请求", "Send this turn?"),
+        description,
+        onConfirm: () => {
+          setPendingConfirm(null);
+          executeSubmit(expected);
+        },
+      });
+      return;
+    }
+
+    executeSubmit(expected);
+  };
+
   function switchTarget(scene: boolean) {
     openMember(undefined);
     update({ target: scene ? "scene" : "conversation" });
@@ -489,26 +689,32 @@ function Session({
     importPanel(false);
     fail("");
   }
-  function inspect(id: string) {
+
+  function inspect(taskId: string) {
     openMember(undefined);
     configure(false);
     tab("overview");
     enlarge(false);
-    void refresh(id).catch((e) => fail(String(e)));
+    void refresh(taskId).catch((e) => fail(String(e)));
   }
-  function restore(turn: StudioTask) {
-    if (
-      (draft.text || draft.refs.length || draft.documents?.length) &&
-      !window.confirm(t("替换当前草稿？", "Replace the current draft?"))
-    )
-      return;
+
+  function applyRestore(turn: StudioTask) {
     update({
       text: turn.goal,
       conversationMode: turn.mode,
       documents: turn.documents,
-      refs: turn.refs?.map((id, index) => ({ id, name: t("参考图", "Reference") + " " + (index + 1) })) ?? [],
+      refs: turn.refs?.map((refId, index) => ({ id: refId, name: t("参考图", "Reference") + " " + (index + 1) })) ?? [],
     });
   }
+
+  function restore(turn: StudioTask) {
+    if (draft.text.trim() || draft.refs.length || draft.documents?.length) {
+      setPendingRestore(turn);
+      return;
+    }
+    applyRestore(turn);
+  }
+
   async function attach(file: File) {
     if (file.type.startsWith("image/")) return upload(file);
     if (
@@ -522,8 +728,14 @@ function Session({
       );
     const text = await file.text();
     if (!text || text.includes("\0")) throw Error(t("请选择非空文本文件。", "Choose a nonempty text file."));
-    edit((current) => ({ ...current, documents: [...(current.documents ?? []), { name: file.name, text }] }));
+    edit((currentDraft) => ({
+      ...currentDraft,
+      documents: [...(currentDraft.documents ?? []), { name: file.name, text }],
+    }));
   }
+
+  const projectDisplayPath = workspaces.find((w) => w.id === workspace)?.displayPath ?? workspace;
+
   const importForm = (
     <div className="st-import-form">
       <input
@@ -545,6 +757,7 @@ function Session({
         )}
       </p>
       <button
+        type="button"
         className="primary"
         disabled={busy || running || !data?.blender || !path.trim()}
         onClick={() =>
@@ -566,6 +779,7 @@ function Session({
       </button>
     </div>
   );
+
   const inspector = (
     <div className="st-inspector">
       <h3>
@@ -624,6 +838,7 @@ function Session({
             .slice(0, 120)
             .map((o) => (
               <button
+                type="button"
                 className="st-item"
                 aria-pressed={draft.objects.includes(o.name)}
                 key={o.name}
@@ -644,6 +859,7 @@ function Session({
       )}
     </div>
   );
+
   const panel = settings ? (
     <>
       {mode === "swarm" && (
@@ -711,8 +927,8 @@ function Session({
                 if (narrow) tab("closed");
               }}
               {...{ t, task, events, request, refresh }}
-              jump={(id) => {
-                const version = versions.find((v) => v.id === id);
+              jump={(targetId) => {
+                const version = versions.find((v) => v.id === targetId);
                 if (version) select(version);
                 if (narrow) tab("closed");
               }}
@@ -725,6 +941,25 @@ function Session({
       {!conversation && picked && inspector}
     </>
   );
+
+  const starters = [
+    {
+      label: t("梳理项目架构与关键文件", "Map project architecture"),
+      prompt: t("请梳理当前项目的核心目录结构、架构分层与关键入口文件。", "Map the project directory structure, architecture layers, and key entry points."),
+      policy: "auto_read" as StudioToolPolicy,
+    },
+    {
+      label: t("评审方案并找潜在风险", "Review design & risks"),
+      prompt: t("我需要从架构、性能和边界条件三个维度评审一个设计方案，请先问我几个关键问题。", "Help me review a design across architecture, performance, and edge cases."),
+      policy: undefined,
+    },
+    {
+      label: t("启动 Swarm 多角色协作", "Launch Swarm review"),
+      prompt: t("请分派视觉与技术两个角度并行分析这个场景的优化方案，并汇总为可执行清单。", "Run parallel visual and technical reviews and synthesize an actionable plan."),
+      mode: "swarm" as StudioTurnMode,
+    },
+  ];
+
   return (
     <>
       {id &&
@@ -739,6 +974,7 @@ function Session({
                 </summary>
                 {[...versions].reverse().map((v, i) => (
                   <button
+                    type="button"
                     className="st-version"
                     key={v.id}
                     aria-pressed={!conversation && picked === v}
@@ -758,18 +994,22 @@ function Session({
                 ))}
               </details>
             )}
-            <button
-              className="wb-link"
-              onClick={() => {
-                configure(true);
-                tab("overview");
-                enlarge(false);
-                onNavigate();
-              }}
-            >
-              <Settings2 size={16} />
-              {t("连接与设置", "Connections")}
-            </button>
+            <div className="wb-scene-links__footer">
+              <button
+                type="button"
+                className="wb-link"
+                aria-current={settings && pane !== "closed" ? "page" : undefined}
+                onClick={() => {
+                  configure(true);
+                  tab("overview");
+                  enlarge(false);
+                  onNavigate();
+                }}
+              >
+                <Settings2 size={15} />
+                <span>{t("模型与连接", "Models & connections")}</span>
+              </button>
+            </div>
           </div>,
           navigation,
         )}
@@ -786,14 +1026,23 @@ function Session({
             },
           }}
         >
-          {onCancel && <button onClick={onCancel}>{t("取消", "Cancel")}</button>}
+          {onCancel && (
+            <button type="button" onClick={onCancel}>
+              {t("取消", "Cancel")}
+            </button>
+          )}
           {person ? null : base ? (
             <div className="st-row st-target">
-              <button aria-pressed={conversation} disabled={running} onClick={() => switchTarget(false)}>
+              <button type="button" aria-pressed={conversation} disabled={running} onClick={() => switchTarget(false)}>
                 <MessageSquare size={15} />
                 {t("对话", "Chat")}
               </button>
-              <button aria-pressed={!conversation && !modeling} disabled={running} onClick={() => switchTarget(true)}>
+              <button
+                type="button"
+                aria-pressed={!conversation && !modeling}
+                disabled={running}
+                onClick={() => switchTarget(true)}
+              >
                 <Camera size={15} />
                 {t("场景", "Scene")}
               </button>
@@ -801,10 +1050,11 @@ function Session({
           ) : (
             workspace && (
               <button
+                type="button"
                 aria-pressed={importing}
                 disabled={busy || running}
                 onClick={() => {
-                  if (!id) return void attempt(() => startSession("import"));
+                  if (!id) return void attempt(async () => { await startSession("import"); });
                   importPanel(!importing);
                 }}
               >
@@ -814,7 +1064,7 @@ function Session({
             )
           )}
           {!person && base && !conversation && (
-            <button aria-pressed={modeling} onClick={() => model(!modeling)}>
+            <button type="button" aria-pressed={modeling} onClick={() => model(!modeling)}>
               <Box size={16} />
               {t("建模", "Modeling")}
             </button>
@@ -822,13 +1072,16 @@ function Session({
           <div className="st-row">
             {!person && base && !conversation && (
               <button
+                type="button"
                 disabled={!history[0] || busy}
                 title={t("撤回采用", "Undo adoption")}
                 onClick={() =>
                   void attempt(async () => {
-                    const old = versions.find((v) => v.id === history[0])!;
-                    await adopt(old);
-                    setHistory(history.slice(1));
+                    const targetId = history[0];
+                    const old = versions.find((v) => v.id === targetId);
+                    if (!old) return;
+                    await adopt(old, false);
+                    setHistory((h) => h.slice(1));
                   })
                 }
               >
@@ -836,14 +1089,16 @@ function Session({
               </button>
             )}
             <button
-              title={wide ? t("还原布局", "Restore layout") : t("最大化", "Maximize")}
+              type="button"
+              title={wide ? t("还原布局", "Restore layout") : t("专注模式", "Focus mode")}
               onClick={() => enlarge(!wide)}
             >
               {wide ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
             <button
+              type="button"
               aria-pressed={!wide && pane !== "closed" && paneVisible}
-              title={picked || task ? t("协作栏", "Inspector") : t("连接与设置", "Connections")}
+              title={picked || task ? t("协作栏", "Inspector") : t("模型与连接", "Models & connections")}
               onClick={() => {
                 enlarge(false);
                 if (!paneVisible) showSettings();
@@ -869,7 +1124,7 @@ function Session({
                 <div className="st-inline-import">
                   <div className="st-row">
                     <h3>{t("导入 Blender 场景", "Import Blender scene")}</h3>
-                    <button title={t("关闭", "Close")} onClick={() => importPanel(false)}>
+                    <button type="button" title={t("关闭", "Close")} onClick={() => importPanel(false)}>
                       <X size={16} />
                     </button>
                   </div>
@@ -880,8 +1135,10 @@ function Session({
                 messages.length ? (
                   <Conversation
                     list={messages}
-                    {...{ t, partial, busy, restore, inspect, request, refresh }}
-                    project={useStore.getState().workspaces.find((w) => w.id === workspace)?.displayPath ?? workspace}
+                    {...{ t, partial, busy, restore, inspect, request, refresh, toolPolicy }}
+                    autoApprovingKeys={effectiveAutoKeys}
+                    onChangeToolPolicy={handleChangeToolPolicy}
+                    project={projectDisplayPath}
                     openWorker={(turn, role) => {
                       if (!running || task?.id === turn.id) {
                         openMember({ taskId: turn.id, role });
@@ -897,14 +1154,31 @@ function Session({
                       <h2>{t("今天想做什么？", "What would you like to work on?")}</h2>
                       <p>
                         {t(
-                          "直接提问、讨论想法，或邀请多个模型一起工作。",
-                          "Ask a question, explore an idea or work with several models.",
+                          "直接输入问题开始工作，或在底部切换协作模式、模型与工具自动审批策略。",
+                          "Start typing below, or adjust mode, model, and tool approval policy right in the composer.",
                         )}
                       </p>
+                      <div className="st-starters">
+                        {starters.map((item) => (
+                          <button
+                            type="button"
+                            key={item.label}
+                            onClick={() => {
+                              update({
+                                text: item.prompt,
+                                ...(item.mode ? { conversationMode: item.mode } : {}),
+                              });
+                              if (item.policy) handleChangeToolPolicy(item.policy);
+                            }}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
                       {!id && (
                         <SceneStart
                           {...{ workspace, title, room, setRoom, setTitle, onProject, onNewRoom, t, busy, fail }}
-                          start={() => void attempt(() => startSession("none"))}
+                          start={() => void attempt(async () => { await startSession("none"); })}
                         />
                       )}
                     </div>
@@ -938,8 +1212,11 @@ function Session({
               {...{
                 hs,
                 id,
+                probeSessionId,
+                request,
                 t,
                 mode,
+                leadRole,
                 lead,
                 conversation,
                 busy,
@@ -948,12 +1225,17 @@ function Session({
                 limit,
                 cap,
                 draft,
+                toolPolicy,
+                onSelectLeadModel,
+                onEnsureProbeSession,
                 update,
                 error,
                 fail,
                 submit,
                 showSettings,
               }}
+              nativeConnection={data?.native}
+              onChangeToolPolicy={handleChangeToolPolicy}
               attach={(file) => void attempt(() => attach(file))}
               stop={() => void attempt(() => control("cancel"))}
             />
@@ -962,8 +1244,8 @@ function Session({
       </main>
       {!wide && pane !== "closed" && paneVisible && (
         <>
-          <button className="st-shade" aria-label="Close" onClick={() => tab("closed")} />
-          <div className="st-dock" style={{ "--workspace-dock-width": size + "px" } as CSSProperties}>
+          <button type="button" className="st-shade" aria-label="Close" onClick={() => tab("closed")} />
+          <div className="st-dock" style={{ "--workspace-dock-width": clampedDockWidth + "px" } as CSSProperties}>
             <WorkspaceDock
               handshake={hs}
               workspaceId={workspace}
@@ -972,10 +1254,10 @@ function Session({
                 <>
                   {(picked || task) && (settings || !conversation) && (
                     <div className="st-row st-switch">
-                      <button aria-pressed={!settings} onClick={() => configure(false)}>
+                      <button type="button" aria-pressed={!settings} onClick={() => configure(false)}>
                         {conversation ? t("协作", "Activity") : t("场景", "Scene")}
                       </button>
-                      <button aria-pressed={settings} onClick={() => configure(true)}>
+                      <button type="button" aria-pressed={settings} onClick={() => configure(true)}>
                         {t("模型", "Models")}
                       </button>
                     </div>
@@ -989,9 +1271,9 @@ function Session({
                 narrow
                   ? undefined
                   : {
-                      size,
+                      size: clampedDockWidth,
                       min: 300,
-                      max: Math.max(300, Math.floor(innerWidth * 0.42)),
+                      max: maxDockWidth,
                       label: t("调整协作栏", "Resize inspector"),
                       onResize: resize,
                       onCommit: (n) => localStorage.setItem("studio-width", String(n)),
@@ -1001,6 +1283,34 @@ function Session({
           </div>
         </>
       )}
+      <ConfirmationDialog
+        open={pendingConfirm !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingConfirm(null);
+        }}
+        title={pendingConfirm?.title ?? ""}
+        description={pendingConfirm?.description ?? ""}
+        confirmLabel={t("继续发送", "Send")}
+        cancelLabel={t("取消", "Cancel")}
+        onConfirm={() => pendingConfirm?.onConfirm()}
+      />
+      <ConfirmationDialog
+        open={pendingRestore !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingRestore(null);
+        }}
+        title={t("替换当前草稿？", "Replace current draft?")}
+        description={t(
+          "输入框里已有未发送的内容，放回这条提问将覆盖当前草稿。",
+          "You already have text or attachments in the composer. Restoring will replace them.",
+        )}
+        confirmLabel={t("替换草稿", "Replace")}
+        cancelLabel={t("取消", "Cancel")}
+        onConfirm={() => {
+          if (pendingRestore) applyRestore(pendingRestore);
+          setPendingRestore(null);
+        }}
+      />
     </>
   );
 }
