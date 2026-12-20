@@ -1,0 +1,30 @@
+{
+  "files": [
+    "README.md",
+    "design/lighting.md",
+    "scripts/lighting.ts",
+    "models/Suzanne.blend",
+    "models/Suzanne.fbx",
+    "models/Suzanne.glb",
+    "models/Suzanne.obj",
+    "models/Suzanne.ply",
+    "models/Suzanne.stl"
+  ],
+  "dialogs": [
+    {
+      "title": "示例 · 角色模型检查",
+      "user": "导入虚幻引擎前，怎么检查 Suzanne 的 FBX 和 GLB 轮廓是否一致？",
+      "assistant": "**先对齐机位和比例，再看轮廓。** 在右侧「文件」里展开 `models`，依次打开 `Suzanne.fbx` 和 `Suzanne.glb`。拖动可以旋转，滚轮可以缩放。\n\n| 视角 | 检查重点 |\n| --- | --- |\n| 正面 | 两侧耳尖的高度与眼眶外缘 |\n| 侧面 | 从额头到鼻尖、下颌的转折 |\n| 顶面 | 头部宽度与左右对称性 |\n\n如果轮廓有出入，先核对导出时的坐标轴、单位和细分级别。两个预览会各自缩放居中，不能用画面里的大小判断实际尺寸。"
+    },
+    {
+      "title": "示例 · 灯光设计",
+      "user": "怎样让黄昏下的角色轮廓更清楚？",
+      "assistant": "保留一盏偏冷的主光，让暖色补光落在另一侧脸颊。把轮廓光放在角色后上方，检查两侧耳尖能否从背景里分离出来。\n\n**试一试**\n\n1. 打开 `design/lighting.md` 查看布光说明。\n2. 在 `scripts/lighting.ts` 里选中夜间的颜色和强度，右键选择「添加到对话」。\n3. 如果本机装有 Blender，可以导入 `models/Suzanne.blend`，查看相机下三盏灯的效果。\n\n脚本演示游戏内的昼夜参数，Blender 场景使用独立的灯光设置。"
+    },
+    {
+      "title": "示例 · 导出笔记",
+      "user": "给同事发送哪种格式？哪些文件该保留？",
+      "assistant": "**保留源文件，按用途交付。**\n\n| 文件 | 用途 |\n| --- | --- |\n| `Suzanne.blend` | 继续调整相机、灯光和网格 |\n| `Suzanne.glb` | 单文件预览、快速评审 |\n| `Suzanne.fbx` | 交给引擎导入流程测试 |\n| `Suzanne.obj`、`Suzanne.ply`、`Suzanne.stl` | 跨工具核对几何形状 |\n\n导入目标引擎后，记得核对单位、朝向、法线和枢轴。这里的样例都是静态网格。"
+    }
+  ]
+}

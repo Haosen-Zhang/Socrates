@@ -128,19 +128,40 @@ fn parse_handshake(line: &str) -> Option<SidecarHandshake> {
     Some(SidecarHandshake { port, token })
 }
 
-// ponytail: dev-only spawn via bun; bundled sidecar binary comes with release packaging (out of MVP scope)
-fn spawn_sidecar(app: tauri::AppHandle) {
+#[cfg(all(target_os = "macos", not(debug_assertions)))]
+fn sidecar_command() -> std::io::Result<Command> {
+    // Resolve relative to the installed bundle, including paths containing spaces.
+    // Never search PATH or a checkout for code in a production Mac app.
+    let executable = std::env::current_exe()?;
+    let macos = executable.parent().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "missing app directory")
+    })?;
+    let mut command = Command::new(macos.join("bun"));
+    command
+        .current_dir(macos.join("../Resources/engine"))
+        .args(["--no-env-file", "--no-install", "./index.js"]);
+    Ok(command)
+}
+
+#[cfg(not(all(target_os = "macos", not(debug_assertions))))]
+fn sidecar_command() -> std::io::Result<Command> {
     let entry = concat!(env!("CARGO_MANIFEST_DIR"), "/../../sidecar/src/index.ts");
-    let child = Command::new("bun")
-        .arg("run")
-        .arg(entry)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn();
+    let mut command = Command::new("bun");
+    command.arg("run").arg(entry);
+    Ok(command)
+}
+
+fn spawn_sidecar(app: tauri::AppHandle) {
+    let child = sidecar_command().and_then(|mut command| {
+        command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+    });
     let mut child = match child {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("failed to spawn sidecar (is bun on PATH?): {e}");
+            eprintln!("failed to spawn sidecar: {e}");
             return;
         }
     };
@@ -156,8 +177,7 @@ fn spawn_sidecar(app: tauri::AppHandle) {
                     continue;
                 }
             }
-            drop(handshake);
-            println!("[sidecar] {line}");
+            // Discard any other stdout. It can contain sensitive runtime data.
         }
     });
 }

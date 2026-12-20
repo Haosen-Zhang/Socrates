@@ -1,0 +1,81 @@
+name: macOS preview
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/macos-preview.yml
+      - scripts/release/**
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Stage the two verified installers in a draft prerelease
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Package ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan tracked sources
+        run: python3 scripts/release/check-secrets.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - name: Build, mount, scan and launch the packaged app
+        run: bash scripts/release/build-macos.sh "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Socrates-macOS-${{ matrix.arch }}
+          path: dist/Socrates-macOS-${{ matrix.arch }}.dmg*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  draft:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Only download this run's artifacts. No repository code or app code runs with write access.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: Socrates-macOS-*
+          merge-multiple: true
+      - name: Verify both checksums
+        run: |
+          for arch in arm64 x86_64; do
+            image="Socrates-macOS-$arch.dmg"
+            test "$(sha256sum "$image")" = "$(cat "$image.sha256")"
+            sha256sum "$image" >> SHA256SUMS.txt
+          done
+          sha256sum -c SHA256SUMS.txt
+      - name: Stage a draft for manual review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.0-alpha.2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Socrates 0.1.0-alpha.2 · macOS" --prerelease --draft \
+            Socrates-macOS-arm64.dmg Socrates-macOS-x86_64.dmg SHA256SUMS.txt
