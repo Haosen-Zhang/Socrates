@@ -13,12 +13,30 @@
 </p>
 
 <p align="center">
-  <a href="#start">起動方法</a> &nbsp; / &nbsp; <a href="#files">ファイルと会話</a> &nbsp; / &nbsp; <a href="#modes">協調モード</a> &nbsp; / &nbsp; <a href="#scene">Blender 連携</a> &nbsp; / &nbsp; <a href="#models">モデルとプライバシー</a>
+  <a href="https://www.typescriptlang.org/"><img src="doc/assets/readme/badges/typescript.svg" alt="TypeScript strict"></a>
+  <a href="https://react.dev/"><img src="doc/assets/readme/badges/react.svg" alt="React 19"></a>
+  <a href="https://tauri.app/"><img src="doc/assets/readme/badges/tauri.svg" alt="Tauri 2"></a>
+  <a href="#modes"><img src="doc/assets/readme/badges/modes.svg" alt="Direct · Orchestrator · Swarm"></a>
+  <a href="https://github.com/Haosen-Zhang/Socrates/releases/tag/v0.1.0-alpha.2"><img src="doc/assets/readme/badges/release.svg" alt="Release v0.1.0-alpha.2"></a>
+  <a href="AGENTS.md"><img src="doc/assets/readme/badges/prs.svg" alt="PRs welcome"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-arm64.dmg"><img src="doc/assets/readme/badges/mac-arm64.svg" alt="macOS · Apple Silicon DMG"></a>
+  <a href="https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-x86_64.dmg"><img src="doc/assets/readme/badges/mac-intel.svg" alt="macOS · Intel DMG"></a>
+</p>
+
+<p align="center"><sub>macOS 13+ &nbsp;·&nbsp; アドホック署名 · Apple 公証なし &nbsp;·&nbsp; <a href="https://github.com/Haosen-Zhang/Socrates/releases/tag/v0.1.0-alpha.2">リリースノート</a> &nbsp;·&nbsp; <a href="https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/SHA256SUMS.txt">SHA-256</a></sub></p>
+
+<p align="center">
+  <a href="#start">はじめに</a> &nbsp; / &nbsp; <a href="#files">ファイルと会話</a> &nbsp; / &nbsp; <a href="#modes">協調モード</a> &nbsp; / &nbsp; <a href="#scene">Blender 連携</a> &nbsp; / &nbsp; <a href="#models">モデルとプライバシー</a>
 </p>
 
 <a href="docs/showcase/asset-review.png"><img src="docs/showcase/asset-review.png" alt="Swarm によるシルエットの確認手順と、ファイルツリーの下に表示された Suzanne.fbx のプレビュー" width="100%"></a>
 
 <p align="center"><sub>実際のアプリで撮影した画面です。返信と利用枠はローカルのテストプログラムによるサンプルです。中庭は Blender で描画しました。画像を選ぶと拡大できます。</sub></p>
+
+**オフラインで試す。** 新規インストール時は [Atelier](docs/showcase/atelier.png) が開きます。キャラクターの確認、照明設計、書き出しを扱う中国語の会話例が 3 件あります。モデルを回転したり、照明のコードを選んで会話に追加したりできます。ソース版にも Mac 版にも [6 形式のモデルとサンプルファイル](apps/sidecar/src/studio/examples/Atelier) が付属します。既存の環境には自動追加しません。
 
 <a name="files"></a>
 
@@ -104,9 +122,15 @@
 
 <a name="start"></a>
 
-## ソースから起動する
+## Mac で使い始める
 
-**アルファ版** · [Bun 1.4.5](https://bun.sh)、[Node.js 24](https://nodejs.org/)、[Rust 安定版](https://rustup.rs)、お使いの OS に必要な [Tauri の開発環境](https://v2.tauri.app/start/prerequisites/) を用意してください。会話だけなら Blender は不要です。
+「この Mac について」でチップを確認し、[Apple シリコン版](https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-arm64.dmg) または [Intel 版](https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-x86_64.dmg) をダウンロードします。macOS 13 以降に対応しています。DMG を開き、**Socrates** を「アプリケーション」にドラッグします。ローカルサービスと Bun は同梱されています。Blender は任意です。
+
+> プレビュー版はアドホック署名のみで、Apple の公証を受けていません。macOS が起動を制限する場合があります。開く前にダウンロード先で `shasum -a 256 Socrates-macOS-*.dmg` を実行し、[SHA256SUMS.txt](https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/SHA256SUMS.txt) と照合してください。公証が必要な環境では、以下の手順でソースから起動できます。
+
+### ソースから起動する
+
+[Bun 1.4.5](https://bun.sh)、[Node.js 24](https://nodejs.org/)、[Rust 安定版](https://rustup.rs)、お使いの OS に必要な [Tauri の開発環境](https://v2.tauri.app/start/prerequisites/) を用意してください。会話だけなら Blender は不要です。
 
 ```sh
 git clone https://github.com/Haosen-Zhang/Socrates.git
@@ -115,7 +139,9 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-初回はデスクトップアプリをビルドします。実行中はターミナルを開いたままにしてください。すぐに[ローカルのファイルを閲覧](#files)できます。AI と会話するには以下の手順に進みます。
+ソースから起動する場合はターミナルを開いたままにしてください。
+
+### 最初のメッセージを送る
 
 1. **Codex** または **Antigravity** の公式クライアントでログインします。Direct なら片方だけで始められます。
 2. **Work → Workbench** で **Choose model → Refresh** を押し、モデルを選びます。プロジェクトがない場合はローカルに専用のワークスペースを作成します。
@@ -124,10 +150,10 @@ bun run dev
 <details>
 <summary><strong>対応環境とトラブルシューティング</strong></summary>
 
-- 主な開発環境は **macOS** です。Xcode Command Line Tools を導入してください。ネイティブのファイル書き込みとコマンド実行には macOS の保護機能が必要です。
+- **macOS でのビルド**には Xcode Command Line Tools が必要です。
 - **Windows** では MSVC C++ Build Tools と WebView2 が必要です。Windows と Linux でのデスクトップ版のインストールは未検証です。
-- **クライアントが見つからない場合** は、起動前に `SOCRATES_CODEX_BIN` または `SOCRATES_AGY_BIN` に実行ファイルの絶対パスを指定してください。Windows では `.exe` を使います。起動に失敗したら `PATH` に `bun` と `cargo` があるか確認してください。
-- **更新時** は[データをバックアップ](doc/multica-m07-acceptance.md#upgrade-backup-and-rollback)してアプリを終了し、ソースの更新後に最後の二つのコマンドを再実行してください。
+- **クライアントが見つからない場合** は、起動前に `SOCRATES_CODEX_BIN` または `SOCRATES_AGY_BIN` に実行ファイルの絶対パスを指定してください。Windows では `.exe` を使います。ソースから起動できない場合は `PATH` に `bun` と `cargo` があるか確認してください。
+- 更新前に[データをバックアップ](doc/multica-m07-acceptance.md#upgrade-backup-and-rollback)してアプリを終了します。Mac 版は「アプリケーション」内の旧版を置き換えます。ソース版は更新後に最後の 2 つのコマンドを再実行します。
 
 </details>
 
@@ -141,13 +167,32 @@ bun run dev
 
 **データの取り扱い** · 履歴は端末に保存され、Native の API キーは OS の資格情報ストアで管理されます。選択したプロバイダーに、メッセージ、直近の会話、添付ファイル、承認したツールの結果が渡ることがあります。ツールの生の出力やワークスペースのツールを使った過去のやり取りは、次の質問で自動的に再送されません。送信前に機密情報がないか確認してください。
 
+## Powered By
+
+<p align="center">
+  <a href="https://developers.openai.com/codex/"><img src="doc/assets/readme/badges/codex.svg" alt="Codex"></a>
+  <a href="https://code.claude.com/docs/en/overview"><img src="doc/assets/readme/badges/claude-code.svg" alt="Claude Code"></a>
+  <a href="https://antigravity.google/"><img src="doc/assets/readme/badges/antigravity.svg" alt="Antigravity"></a>
+  <a href="https://tauri.app/"><img src="doc/assets/readme/badges/tauri.svg" alt="Tauri 2"></a>
+  <a href="https://react.dev/"><img src="doc/assets/readme/badges/react.svg" alt="React 19"></a>
+  <a href="https://bun.sh/"><img src="doc/assets/readme/badges/bun.svg" alt="Bun"></a>
+  <a href="https://rust-lang.org/"><img src="doc/assets/readme/badges/rust.svg" alt="Rust"></a>
+  <a href="https://sqlite.org/"><img src="doc/assets/readme/badges/sqlite.svg" alt="SQLite"></a>
+  <a href="https://vite.dev/"><img src="doc/assets/readme/badges/vite.svg" alt="Vite"></a>
+  <a href="https://tailwindcss.com/"><img src="doc/assets/readme/badges/tailwind.svg" alt="Tailwind CSS"></a>
+  <a href="https://threejs.org/"><img src="doc/assets/readme/badges/three.svg" alt="Three.js"></a>
+  <a href="https://www.blender.org/"><img src="doc/assets/readme/badges/blender.svg" alt="Blender"></a>
+</p>
+
+Codex と Antigravity はローカルクライアントに接続します。Claude Code はエージェントの作業フローの参考例です。Claude モデルを使う場合は Native で Anthropic を設定してください。Claude Code のログイン情報は引き継がれません。
+
 <details>
 <summary><strong>ガイドと技術資料</strong></summary>
 
 - [ワークベンチの使い方](doc/game-studio-acceptance.md) · [費用、メモリ、Arena](doc/cost-aware-user-guide.md) · [以前のルームの仕組み](doc/chat-work-collaboration-acceptance.md)
 - [ワークスペースの権限](docs/05-security-permissions.md) · [脅威モデル](docs/security/agent-workspace-threat-model.md)
 - [設計](doc/architecture.md) · [ランタイムの計画](doc/native-runtime-and-langgraph-roadmap.md) · [ルームの復旧](doc/chat-work-reliability-repair-acceptance.md)
-- [キャラクター編集](doc/assets/readme/character-editor.png) · [Chat の例](doc/assets/readme/chat.png) · [初期アルファ版の検証](doc/multica-m07-acceptance.md)
+- [初期アルファ版の検証](doc/multica-m07-acceptance.md)
 
 </details>
 
@@ -166,7 +211,7 @@ bun run --cwd apps/desktop build
 
 [macOS CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/macos-ci.yml) は全テストとデスクトップアプリのビルドを実行します。[Windows Studio CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/windows-studio.yml) はワークベンチのテスト、フロントエンドのビルド、Rust デスクトップライブラリのテストを実行します。
 
-現在はソースから利用できるアルファ版です。署名済みインストーラーは未公開で、リポジトリ直下に配布ライセンスはありません。再配布前に[サードパーティーのライセンスと未解決事項](third-party/README.md)をご確認ください。
+[Mac のビルド処理](https://github.com/Haosen-Zhang/Socrates/actions/workflows/macos-preview.yml) はディスクイメージをマウントし、アプリと同梱サービスを検証します。プロジェクト直下に配布ライセンスはありません。再配布前に[サードパーティーのライセンスと未解決事項](third-party/README.md)をご確認ください。
 
 </details>
 

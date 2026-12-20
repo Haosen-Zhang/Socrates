@@ -13,12 +13,30 @@
 </p>
 
 <p align="center">
-  <a href="#start">Quick start</a> &nbsp; / &nbsp; <a href="#files">Files &amp; conversations</a> &nbsp; / &nbsp; <a href="#modes">Team modes</a> &nbsp; / &nbsp; <a href="#scene">Blender</a> &nbsp; / &nbsp; <a href="#models">Models &amp; privacy</a>
+  <a href="https://www.typescriptlang.org/"><img src="doc/assets/readme/badges/typescript.svg" alt="TypeScript strict"></a>
+  <a href="https://react.dev/"><img src="doc/assets/readme/badges/react.svg" alt="React 19"></a>
+  <a href="https://tauri.app/"><img src="doc/assets/readme/badges/tauri.svg" alt="Tauri 2"></a>
+  <a href="#modes"><img src="doc/assets/readme/badges/modes.svg" alt="Direct · Orchestrator · Swarm"></a>
+  <a href="https://github.com/Haosen-Zhang/Socrates/releases/tag/v0.1.0-alpha.2"><img src="doc/assets/readme/badges/release.svg" alt="Release v0.1.0-alpha.2"></a>
+  <a href="AGENTS.md"><img src="doc/assets/readme/badges/prs.svg" alt="PRs welcome"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-arm64.dmg"><img src="doc/assets/readme/badges/mac-arm64.svg" alt="macOS · Apple Silicon DMG"></a>
+  <a href="https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-x86_64.dmg"><img src="doc/assets/readme/badges/mac-intel.svg" alt="macOS · Intel DMG"></a>
+</p>
+
+<p align="center"><sub>macOS 13+ &nbsp;·&nbsp; Ad-hoc signed · Not notarized &nbsp;·&nbsp; <a href="https://github.com/Haosen-Zhang/Socrates/releases/tag/v0.1.0-alpha.2">Release notes</a> &nbsp;·&nbsp; <a href="https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/SHA256SUMS.txt">SHA-256</a></sub></p>
+
+<p align="center">
+  <a href="#start">Get started</a> &nbsp; / &nbsp; <a href="#files">Files &amp; conversations</a> &nbsp; / &nbsp; <a href="#modes">Team modes</a> &nbsp; / &nbsp; <a href="#scene">Blender</a> &nbsp; / &nbsp; <a href="#models">Models &amp; privacy</a>
 </p>
 
 <a href="docs/showcase/asset-review.png"><img src="docs/showcase/asset-review.png" alt="A Swarm suggests how to compare silhouettes while the Files panel previews Suzanne.fbx below the project tree" width="100%"></a>
 
 <p align="center"><sub>Captured in Socrates with sample projects. A local test client supplied replies and usage limits. Blender rendered the courtyard. Select an image to enlarge it.</sub></p>
+
+**Try it offline.** A fresh install opens [Atelier](docs/showcase/atelier.png) with three sample conversations in Chinese covering character review, lighting and exports. Rotate the model, compare six file formats or quote the lighting code. The [project files](apps/sidecar/src/studio/examples/Atelier) are included with both the source and the Mac app. Existing profiles stay as they are.
 
 <a name="files"></a>
 
@@ -104,9 +122,15 @@ The modeling view also lets you adjust a lantern, inspect it from three angles, 
 
 <a name="start"></a>
 
-## Run from source
+## Start on your Mac
 
-**Source alpha** · Install [Bun 1.4.5](https://bun.sh), [Node.js 24](https://nodejs.org/), [stable Rust](https://rustup.rs) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. Blender is optional.
+In **About This Mac**, check the chip. Download the [Apple silicon](https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-arm64.dmg) or [Intel](https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-x86_64.dmg) disk image for macOS 13 or later. Open the DMG and drag **Socrates** into **Applications**. The app includes its local service and Bun. Blender is optional.
+
+> This preview uses an ad-hoc signature and has no Apple notarization. macOS may block it. Compare the result of `shasum -a 256 Socrates-macOS-*.dmg` with [SHA256SUMS.txt](https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/SHA256SUMS.txt) before opening. If your Mac requires notarization, use the source instructions below.
+
+### Run from source
+
+Install [Bun 1.4.5](https://bun.sh), [Node.js 24](https://nodejs.org/), [stable Rust](https://rustup.rs) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. Blender is optional.
 
 ```sh
 git clone https://github.com/Haosen-Zhang/Socrates.git
@@ -115,7 +139,9 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-The first launch builds the desktop app. Leave the terminal open. You can [explore local files](#files) right away. To start an AI conversation, follow these steps.
+Keep the terminal open when running from source.
+
+### Send your first message
 
 1. Sign in to **Codex** or **Antigravity** in its official client. One is enough for Direct.
 2. In **Work → Workbench**, click **Choose model → Refresh** and select a model. Without a project, Socrates creates a local workspace for the conversation.
@@ -124,10 +150,10 @@ The first launch builds the desktop app. Leave the terminal open. You can [explo
 <details>
 <summary><strong>Platform support and troubleshooting</strong></summary>
 
-- **macOS** is the primary desktop target. Install Xcode Command Line Tools. Native workspace writes and command execution require the macOS safeguards.
+- **Building on macOS** requires Xcode Command Line Tools.
 - **Windows** needs MSVC C++ Build Tools and WebView2. Full desktop installation on Windows and Linux remains unverified.
-- **Missing client?** Set `SOCRATES_CODEX_BIN` or `SOCRATES_AGY_BIN` to the full executable path before launch. On Windows use the actual `.exe`. For startup errors, check that `bun` and `cargo` are on `PATH`.
-- **Updating?** [Back up your data](doc/multica-m07-acceptance.md#upgrade-backup-and-rollback), quit the old app, update the source, and rerun the last two commands.
+- **Missing client?** Set `SOCRATES_CODEX_BIN` or `SOCRATES_AGY_BIN` to the full executable path before launch. On Windows use the actual `.exe`. For source build errors, check that `bun` and `cargo` are on `PATH`.
+- Before upgrading, [back up your data](doc/multica-m07-acceptance.md#upgrade-backup-and-rollback) and quit the app. Replace the app in Applications or update your checkout and rerun the last two commands.
 
 </details>
 
@@ -141,13 +167,32 @@ Use the gauge next to the model to check remaining usage and reset times. Codex 
 
 **Local history and provider access.** Socrates stores history locally and keeps Native API keys in the system credential store. Selected providers can receive messages, recent conversation, attachments, and approved tool results. Raw tool output and previous turns that used workspace tools are excluded from automatic follow-up context. Review sensitive material before sending.
 
+## Powered By
+
+<p align="center">
+  <a href="https://developers.openai.com/codex/"><img src="doc/assets/readme/badges/codex.svg" alt="Codex"></a>
+  <a href="https://code.claude.com/docs/en/overview"><img src="doc/assets/readme/badges/claude-code.svg" alt="Claude Code"></a>
+  <a href="https://antigravity.google/"><img src="doc/assets/readme/badges/antigravity.svg" alt="Antigravity"></a>
+  <a href="https://tauri.app/"><img src="doc/assets/readme/badges/tauri.svg" alt="Tauri 2"></a>
+  <a href="https://react.dev/"><img src="doc/assets/readme/badges/react.svg" alt="React 19"></a>
+  <a href="https://bun.sh/"><img src="doc/assets/readme/badges/bun.svg" alt="Bun"></a>
+  <a href="https://rust-lang.org/"><img src="doc/assets/readme/badges/rust.svg" alt="Rust"></a>
+  <a href="https://sqlite.org/"><img src="doc/assets/readme/badges/sqlite.svg" alt="SQLite"></a>
+  <a href="https://vite.dev/"><img src="doc/assets/readme/badges/vite.svg" alt="Vite"></a>
+  <a href="https://tailwindcss.com/"><img src="doc/assets/readme/badges/tailwind.svg" alt="Tailwind CSS"></a>
+  <a href="https://threejs.org/"><img src="doc/assets/readme/badges/three.svg" alt="Three.js"></a>
+  <a href="https://www.blender.org/"><img src="doc/assets/readme/badges/blender.svg" alt="Blender"></a>
+</p>
+
+Codex and Antigravity connect through their local clients. Claude Code is listed as a reference for agent workflows. To use Claude in Socrates, configure Anthropic through Native. A Claude Code login does not carry over.
+
 <details>
 <summary><strong>Guides and further reading</strong></summary>
 
 - [Workbench guide](doc/game-studio-acceptance.md) · [Project costs, memory, and Arena](doc/cost-aware-user-guide.md) · [Earlier room workflows](doc/chat-work-collaboration-acceptance.md)
 - [Workspace permissions](docs/05-security-permissions.md) · [Threat model](docs/security/agent-workspace-threat-model.md)
 - [Architecture](doc/architecture.md) · [Runtime roadmap](doc/native-runtime-and-langgraph-roadmap.md) · [Room recovery](doc/chat-work-reliability-repair-acceptance.md)
-- [Character editor](doc/assets/readme/character-editor.png) · [Chat example](doc/assets/readme/chat.png) · [Earlier alpha validation](doc/multica-m07-acceptance.md)
+- [Earlier alpha validation](doc/multica-m07-acceptance.md)
 
 </details>
 
@@ -166,7 +211,7 @@ bun run --cwd apps/desktop build
 
 [macOS CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/macos-ci.yml) runs the full suite and builds the desktop app. [Windows Studio CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/windows-studio.yml) runs the workbench tests, builds the frontend, and tests the Rust desktop library.
 
-This alpha is available from source. There is no signed installer or root distribution license. Review the [third-party notices and gaps](third-party/README.md) before redistribution.
+The [Mac build workflow](https://github.com/Haosen-Zhang/Socrates/actions/workflows/macos-preview.yml) checks the mounted app and its bundled service. No distribution license has been selected for the root project. Review the [third-party notices and gaps](third-party/README.md) before redistribution.
 
 </details>
 
