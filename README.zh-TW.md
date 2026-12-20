@@ -13,12 +13,30 @@
 </p>
 
 <p align="center">
-  <a href="#start">啟動應用程式</a> &nbsp; / &nbsp; <a href="#files">檔案與對話</a> &nbsp; / &nbsp; <a href="#modes">協作方式</a> &nbsp; / &nbsp; <a href="#scene">Blender</a> &nbsp; / &nbsp; <a href="#models">模型與隱私</a>
+  <a href="https://www.typescriptlang.org/"><img src="doc/assets/readme/badges/typescript.svg" alt="TypeScript strict"></a>
+  <a href="https://react.dev/"><img src="doc/assets/readme/badges/react.svg" alt="React 19"></a>
+  <a href="https://tauri.app/"><img src="doc/assets/readme/badges/tauri.svg" alt="Tauri 2"></a>
+  <a href="#modes"><img src="doc/assets/readme/badges/modes.svg" alt="Direct · Orchestrator · Swarm"></a>
+  <a href="https://github.com/Haosen-Zhang/Socrates/releases/tag/v0.1.0-alpha.2"><img src="doc/assets/readme/badges/release.svg" alt="Release v0.1.0-alpha.2"></a>
+  <a href="AGENTS.md"><img src="doc/assets/readme/badges/prs.svg" alt="PRs welcome"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-arm64.dmg"><img src="doc/assets/readme/badges/mac-arm64.svg" alt="macOS · Apple Silicon DMG"></a>
+  <a href="https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-x86_64.dmg"><img src="doc/assets/readme/badges/mac-intel.svg" alt="macOS · Intel DMG"></a>
+</p>
+
+<p align="center"><sub>macOS 13+ &nbsp;·&nbsp; 臨時簽署 · 未經 Apple 公證 &nbsp;·&nbsp; <a href="https://github.com/Haosen-Zhang/Socrates/releases/tag/v0.1.0-alpha.2">版本說明</a> &nbsp;·&nbsp; <a href="https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/SHA256SUMS.txt">SHA-256</a></sub></p>
+
+<p align="center">
+  <a href="#start">快速開始</a> &nbsp; / &nbsp; <a href="#files">檔案與對話</a> &nbsp; / &nbsp; <a href="#modes">協作方式</a> &nbsp; / &nbsp; <a href="#scene">Blender</a> &nbsp; / &nbsp; <a href="#models">模型與隱私</a>
 </p>
 
 <a href="docs/showcase/asset-review-zh.png"><img src="docs/showcase/asset-review-zh.png" alt="Swarm 在對話中建議如何比對輪廓，右側的檔案樹下方顯示 Suzanne 的 FBX 預覽" width="100%"></a>
 
 <p align="center"><sub>畫面擷取自實際執行的 Socrates。範例回覆與額度由本機測試程式提供，庭院場景由 Blender 算繪。點選截圖可查看原圖。</sub></p>
+
+**開啟就能試用。** 首次安裝後進入 [Atelier 範例專案](docs/showcase/atelier.png)，從角色模型檢查、燈光設計與匯出筆記三段對話開始。可以旋轉模型、比對不同格式，或選取燈光程式碼加入對話。原始碼與 Mac 版均附上[六種格式的模型與範例檔案](apps/sidecar/src/studio/examples/Atelier)。升級時會保留既有專案，不會自動加入範例。
 
 <a name="files"></a>
 
@@ -104,9 +122,15 @@
 
 <a name="start"></a>
 
-## 從原始碼啟動
+## 在 Mac 上開始使用
 
-**Alpha 原始碼版** · 準備 [Bun 1.4.5](https://bun.sh)、[Node.js 24](https://nodejs.org/)、[Rust 穩定版](https://rustup.rs) 及適用於作業系統的 [Tauri 建置環境](https://v2.tauri.app/start/prerequisites/)。一般對話無需安裝 Blender。
+在「關於這台 Mac」查看晶片，下載 [Apple 晶片版](https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-arm64.dmg) 或 [Intel 版](https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/Socrates-macOS-x86_64.dmg)。需要 macOS 13 以上版本。打開 DMG，將 **Socrates** 拖到「應用程式」。已內建本機服務和 Bun，只有操作 Blender 場景時才需要安裝 Blender。
+
+> 預覽版使用臨時簽署，未經 Apple 公證，macOS 可能會阻止開啟。安裝前在下載目錄執行 `shasum -a 256 Socrates-macOS-*.dmg`，並與 [SHA256SUMS.txt](https://github.com/Haosen-Zhang/Socrates/releases/download/v0.1.0-alpha.2/SHA256SUMS.txt) 比對。若裝置要求公證，可依照下方步驟從原始碼執行。
+
+### 從原始碼啟動
+
+準備 [Bun 1.4.5](https://bun.sh)、[Node.js 24](https://nodejs.org/)、[Rust 穩定版](https://rustup.rs) 及適用於作業系統的 [Tauri 建置環境](https://v2.tauri.app/start/prerequisites/)。一般對話無需安裝 Blender。
 
 ```sh
 git clone https://github.com/Haosen-Zhang/Socrates.git
@@ -115,7 +139,9 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-第一次啟動會編譯桌面應用程式，使用期間請保持終端機開啟。你可以先[瀏覽本機檔案](#files)。要開始 AI 對話，請依照下列步驟操作。
+從原始碼啟動時，請保持終端機開啟。
+
+### 送出第一則訊息
 
 1. 在官方用戶端登入 **Codex** 或 **Antigravity**。一般對話只需其中一個。
 2. 開啟 **Work → 工作台**，點選 **選擇模型 → 偵測本機連線**，選定主模型。沒有專案時，Socrates 會為對話建立本機工作區。
@@ -124,10 +150,10 @@ bun run dev
 <details>
 <summary><strong>系統支援、更新與常見問題</strong></summary>
 
-- **macOS** 是主要開發平台，需安裝 Xcode 命令列工具。工作區原生寫入及指令執行依賴 macOS 的安全機制。
+- **在 macOS 上編譯**需要 Xcode 命令列工具。
 - **Windows** 需安裝 MSVC C++ 建置工具和 WebView2。Windows 和 Linux 的完整桌面安裝仍待驗證。
-- **找不到用戶端時**，在啟動前將 `SOCRATES_CODEX_BIN` 或 `SOCRATES_AGY_BIN` 設為執行檔的完整路徑。Windows 使用實際的 `.exe`。啟動失敗時，檢查終端機的 `PATH` 能否找到 `bun` 和 `cargo`。
-- **更新前**，請先[備份資料](doc/multica-m07-acceptance.md#upgrade-backup-and-rollback)，完全退出舊版。更新原始碼後重新執行上面的最後兩條指令。
+- **找不到用戶端時**，在啟動前將 `SOCRATES_CODEX_BIN` 或 `SOCRATES_AGY_BIN` 設為執行檔的完整路徑。Windows 使用實際的 `.exe`。從原始碼啟動失敗時，檢查終端機的 `PATH` 能否找到 `bun` 和 `cargo`。
+- **更新前**，請先[備份資料](doc/multica-m07-acceptance.md#upgrade-backup-and-rollback)並完全退出。Mac 版請替換「應用程式」裡的舊版。原始碼版更新後重新執行最後兩條指令。
 
 </details>
 
@@ -141,13 +167,32 @@ bun run dev
 
 **資料與權限** · 歷史紀錄保存在本機，Native API 金鑰存入系統憑證庫。選定的供應商可能收到本次訊息、近期對話、附件及核准的工具結果。後續提問不會自動重送工具原始輸出，也不會自動帶入用過工作區工具的歷史問答。傳送前請核對敏感內容。
 
+## Powered By
+
+<p align="center">
+  <a href="https://developers.openai.com/codex/"><img src="doc/assets/readme/badges/codex.svg" alt="Codex"></a>
+  <a href="https://code.claude.com/docs/en/overview"><img src="doc/assets/readme/badges/claude-code.svg" alt="Claude Code"></a>
+  <a href="https://antigravity.google/"><img src="doc/assets/readme/badges/antigravity.svg" alt="Antigravity"></a>
+  <a href="https://tauri.app/"><img src="doc/assets/readme/badges/tauri.svg" alt="Tauri 2"></a>
+  <a href="https://react.dev/"><img src="doc/assets/readme/badges/react.svg" alt="React 19"></a>
+  <a href="https://bun.sh/"><img src="doc/assets/readme/badges/bun.svg" alt="Bun"></a>
+  <a href="https://rust-lang.org/"><img src="doc/assets/readme/badges/rust.svg" alt="Rust"></a>
+  <a href="https://sqlite.org/"><img src="doc/assets/readme/badges/sqlite.svg" alt="SQLite"></a>
+  <a href="https://vite.dev/"><img src="doc/assets/readme/badges/vite.svg" alt="Vite"></a>
+  <a href="https://tailwindcss.com/"><img src="doc/assets/readme/badges/tailwind.svg" alt="Tailwind CSS"></a>
+  <a href="https://threejs.org/"><img src="doc/assets/readme/badges/three.svg" alt="Three.js"></a>
+  <a href="https://www.blender.org/"><img src="doc/assets/readme/badges/blender.svg" alt="Blender"></a>
+</p>
+
+Codex 與 Antigravity 可連接本機用戶端。Claude Code 列為代理程式工作流程的參考。若要使用 Claude 模型，請在 Native 中設定 Anthropic，目前無法直接使用 Claude Code 的登入狀態。
+
 <details>
 <summary><strong>使用指南與技術資料</strong></summary>
 
 - [工作台操作指南](doc/game-studio-acceptance.md) · [專案費用、記憶與 Arena](doc/cost-aware-user-guide.md) · [舊版房間流程](doc/chat-work-collaboration-acceptance.md)
 - [工作區權限](docs/05-security-permissions.md) · [安全邊界](docs/security/agent-workspace-threat-model.md)
 - [架構](doc/architecture.md) · [執行環境規劃](doc/native-runtime-and-langgraph-roadmap.md) · [房間復原機制](doc/chat-work-reliability-repair-acceptance.md)
-- [角色編輯器](doc/assets/readme/character-editor.png) · [Chat 範例](doc/assets/readme/chat.png) · [早期 Alpha 驗收](doc/multica-m07-acceptance.md)
+- [早期 Alpha 驗收](doc/multica-m07-acceptance.md)
 
 </details>
 
@@ -166,7 +211,7 @@ bun run --cwd apps/desktop build
 
 [macOS CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/macos-ci.yml) 執行完整測試與桌面建置。[Windows Studio CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/windows-studio.yml) 涵蓋工作台測試、前端建置與 Rust 桌面程式庫測試。
 
-目前提供 Alpha 原始碼，尚未發布簽署過的安裝檔。專案根目錄尚無散布授權條款。再次散布前請查看[第三方授權與待補事項](third-party/README.md)。
+[Mac 打包流程](https://github.com/Haosen-Zhang/Socrates/actions/workflows/macos-preview.yml) 會掛載映像檔，檢查應用程式及隨附的本機服務。專案根目錄尚無散布授權條款。再次散布前請查看[第三方授權與待補事項](third-party/README.md)。
 
 </details>
 

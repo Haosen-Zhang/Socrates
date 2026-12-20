@@ -24,6 +24,16 @@ const images = new Set(["apps/desktop/src-tauri/icons/128x128@2x.png", "doc/asse
 for (const [lang, file] of pages) {
   const source = read(file);
   sources.set(lang, source);
+  const badges = [...source.matchAll(/<img src="(doc\/assets\/readme\/badges\/[\w-]+\.svg)"/g)];
+  for (const [, badge] of badges) images.add(badge);
+  const powered = source.split("## Powered By")[1] ?? "";
+  const names = [...powered.matchAll(/<img [^>]+alt="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(names.slice(0, 3), ["Codex", "Claude Code", "Antigravity"], file);
+  const release = source.match(/releases\/tag\/(v[\w.-]+)/)?.[1];
+  assert(release, file + " has no release link");
+  for (const asset of ["Socrates-macOS-arm64.dmg", "Socrates-macOS-x86_64.dmg", "SHA256SUMS.txt"]) {
+    assert(source.includes(`https://github.com/Haosen-Zhang/Socrates/releases/download/${release}/${asset}`), `${file} omits ${asset}`);
+  }
   const links = [...source.matchAll(/(?:href|src)="([^"]+)"|\]\(([^)]+)\)/g)]
     .map((match) => match[1] ?? match[2])
     .filter((url) => !/^https?:/.test(url));
@@ -37,7 +47,7 @@ for (const [lang, file] of pages) {
     assert(source.includes(`href="${image}"`), `${file} has no full-size link for ${image}`);
     images.add(image);
   }
-  for (const name of ["draft" + suffix, "image", "csv", "pdf", "limit"]) {
+  for (const name of ["draft" + suffix, "atelier", "image", "csv", "pdf", "limit"]) {
     assert(links.includes(showcase(name)), `${file} omits ${name}`);
   }
   assert(links.includes("doc/workspace-preview.md"), `${file} omits the preview guide`);
