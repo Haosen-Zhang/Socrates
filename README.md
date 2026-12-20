@@ -3,22 +3,58 @@
 </p>
 
 <h1 align="center">
-  <img src="apps/desktop/src-tauri/icons/128x128@2x.png" width="84" alt=""><br>
+  <img src="apps/desktop/src-tauri/icons/128x128@2x.png" width="72" alt=""><br>
   Socrates
 </h1>
 
 <p align="center">
-  <strong>One conversation for your code, your agents, and your next Blender scene.</strong><br>
+  <strong>Review code, inspect 3D assets, and light a scene with your AI team.</strong><br>
   A desktop AI workbench for developers, technical artists, and small game teams.
 </p>
 
 <p align="center">
-  <a href="#start">Run from source</a> &nbsp; / &nbsp; <a href="#modes">Meet the team</a> &nbsp; / &nbsp; <a href="#scene">Explore Blender</a> &nbsp; / &nbsp; <a href="#models">Models &amp; privacy</a>
+  <a href="#start">Quick start</a> &nbsp; / &nbsp; <a href="#files">Files &amp; conversations</a> &nbsp; / &nbsp; <a href="#modes">Team modes</a> &nbsp; / &nbsp; <a href="#scene">Blender</a> &nbsp; / &nbsp; <a href="#models">Models &amp; privacy</a>
 </p>
 
-<a href="docs/showcase/workbench.png"><img src="docs/showcase/workbench.png" alt="Socrates Work with a Swarm reviewing a courtyard at dusk and the team overview open alongside the conversation" width="100%"></a>
+<a href="docs/showcase/asset-review.png"><img src="docs/showcase/asset-review.png" alt="A Swarm suggests how to compare silhouettes while the Files panel previews Suzanne.fbx below the project tree" width="100%"></a>
 
-<p align="center"><sub>Live app captures from a sample project. A local test client supplied the replies and usage limits. Blender rendered the courtyard.</sub></p>
+<p align="center"><sub>Captured in Socrates with sample projects. A local test client supplied replies and usage limits. Blender rendered the courtyard. Select an image to enlarge it.</sub></p>
+
+<a name="files"></a>
+
+## Keep project files beside the conversation
+
+Choose a project in **Work** and press <kbd>⌘⇧E</kbd> on macOS or <kbd>Ctrl+Shift+E</kbd> on Windows or Linux. Select a file to preview it below the tree. **You can do this before connecting an AI model or importing a Blender scene.**
+
+In the example above, open `Suzanne.fbx` and `Suzanne.glb` in turn. Drag to rotate each mesh and scroll to zoom in on the ears and jaw. **Refresh** reloads the file after you save changes in another app. Right-click a file to copy its path or reveal it in Finder or File Explorer.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Quote a few lines of code</strong><br><br>
+      <a href="docs/showcase/quote.png"><img src="docs/showcase/quote.png" alt="The Add to conversation action on a selected TypeScript comment" width="100%"></a><br><br>
+      Select code, right-click, and choose <strong>Add to conversation</strong>. The <a href="docs/showcase/draft.png">draft</a> keeps your original text and adds the quote with its relative path. Send it when you’re ready.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Try another approach</strong><br><br>
+      <a href="docs/showcase/conversation.png"><img src="docs/showcase/conversation.png" alt="Conversation menu with Fork, Open in new window, and the Copy submenu" width="100%"></a><br><br>
+      Right-click a conversation to fork it or open it in a separate window. Copy a local deep link to return later, or use <strong>Share</strong> to review the text before saving a Markdown copy.
+    </td>
+  </tr>
+</table>
+
+**Preview examples** · [Image](docs/showcase/image.png) · [CSV](docs/showcase/csv.png) · [PDF](docs/showcase/pdf.png) · [Oversized file](docs/showcase/limit.png)
+
+<details>
+<summary><strong>Which files can I preview?</strong></summary>
+
+Browse syntax-highlighted code, Markdown, images, audio, video, PDFs, CSV and TSV tables, and text from office documents.
+
+Preview static geometry in OBJ, STL, PLY, FBX, self-contained glTF / GLB, and uncompressed Blender 4.x base meshes. The limit is **12 MiB per 3D file**. For complex scenes, export a simplified GLB.
+
+[Formats, resource limits, and conversation controls (中文)](doc/workspace-preview.md)
+
+</details>
 
 <a name="modes"></a>
 
@@ -34,6 +70,13 @@ Start in **Work → Workbench** with a question or a reference image. You can sk
 - **Orchestrator** · The lead turns your constraints into a brief. An executor drafts the lighting plan and the lead checks it against your request.
 - **Swarm** · The coordinator can put a lighting artist and a technical artist on separate questions. A verifier checks their findings before the coordinator brings them together.
 
+<details>
+<summary><strong>See how Swarm assigns and verifies the work</strong></summary>
+
+<a href="docs/showcase/workbench.png"><img src="docs/showcase/workbench.png" alt="Socrates Work with a Swarm reviewing a courtyard at dusk and the team overview open alongside the conversation" width="100%"></a>
+
+</details>
+
 <table>
   <tr>
     <td width="50%" valign="top">
@@ -44,7 +87,7 @@ Start in **Work → Workbench** with a question or a reference image. You can sk
     <td width="50%" valign="top">
       <strong>Review each tool request</strong><br><br>
       <a href="docs/showcase/tools.png"><img src="docs/showcase/tools.png" alt="A workspace file read awaiting approval in Work" width="100%"></a><br><br>
-      Enable <strong>Tools</strong> to list files, search the project, or read the plan. Review each request and approve or decline it. On supported Macs, you can also inspect a diff before writing a file or approve a project test run.
+      Workspace tools are off by default. Choose <strong>Ask every time</strong> to approve or decline file reads, searches, and directory listings. On supported Macs, you can also review a diff before writing a file or approve a project test run.
     </td>
   </tr>
 </table>
@@ -72,17 +115,17 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-The first launch builds the desktop app. Leave the terminal open while it runs.
+The first launch builds the desktop app. Leave the terminal open. You can [explore local files](#files) right away. To start an AI conversation, follow these steps.
 
 1. Sign in to **Codex** or **Antigravity** in its official client. One is enough for Direct.
-2. In **Work → Workbench**, click **Choose model → Check local connections** and select a model. Without a project, Socrates creates a local workspace for the conversation.
-3. Press <kbd>Enter</kbd> to review the recipients and potential charges. Confirm to send. <kbd>Shift</kbd> + <kbd>Enter</kbd> adds a line break.
+2. In **Work → Workbench**, click **Choose model → Refresh** and select a model. Without a project, Socrates creates a local workspace for the conversation.
+3. <kbd>Enter</kbd> sends immediately by default. Use <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line. To review recipients and potential charges first, enable **Confirm before sending** in the mode menu.
 
 <details>
 <summary><strong>Platform support and troubleshooting</strong></summary>
 
 - **macOS** is the primary desktop target. Install Xcode Command Line Tools. Native workspace writes and command execution require the macOS safeguards.
-- **Windows** needs MSVC C++ Build Tools and WebView2. Windows CI covers workbench tests and the frontend build. Full desktop installation on Windows and Linux remains unverified.
+- **Windows** needs MSVC C++ Build Tools and WebView2. Full desktop installation on Windows and Linux remains unverified.
 - **Missing client?** Set `SOCRATES_CODEX_BIN` or `SOCRATES_AGY_BIN` to the full executable path before launch. On Windows use the actual `.exe`. For startup errors, check that `bun` and `cargo` are on `PATH`.
 - **Updating?** [Back up your data](doc/multica-m07-acceptance.md#upgrade-backup-and-rollback), quit the old app, update the source, and rerun the last two commands.
 
@@ -121,7 +164,7 @@ bun run lint
 bun run --cwd apps/desktop build
 ```
 
-[macOS CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/macos-ci.yml) runs the full suite and builds the desktop app. [Windows Studio CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/windows-studio.yml) covers the first and last commands.
+[macOS CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/macos-ci.yml) runs the full suite and builds the desktop app. [Windows Studio CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/windows-studio.yml) runs the workbench tests, builds the frontend, and tests the Rust desktop library.
 
 This alpha is available from source. There is no signed installer or root distribution license. Review the [third-party notices and gaps](third-party/README.md) before redistribution.
 

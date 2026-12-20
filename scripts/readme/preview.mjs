@@ -15,9 +15,11 @@ const pages = new Map([
 ]);
 const checks = [];
 const read = (file) => readFileSync(file, "utf8");
-const images = ["workbench", "member", "tools", "scene"].map((name) => `docs/showcase/${name}.png`);
-const sections = ["start", "modes", "scene", "models"];
+const showcase = (name) => `docs/showcase/${name}.png`;
+const shared = ["workbench", "member", "tools", "scene"].map(showcase);
+const sections = ["start", "files", "modes", "scene", "models"];
 const sources = new Map();
+const images = new Set(["apps/desktop/src-tauri/icons/128x128@2x.png", "doc/assets/readme/modes.svg"]);
 
 for (const [lang, file] of pages) {
   const source = read(file);
@@ -28,7 +30,17 @@ for (const [lang, file] of pages) {
   for (const [other, filename] of pages) {
     if (lang !== other) assert(links.includes(filename), `${file} has no link to ${filename}`);
   }
-  for (const image of images) assert(source.includes(`src="${image}"`), `${file} omits ${image}`);
+  const suffix = lang.startsWith("zh") ? "-zh" : "";
+  const local = ["asset-review", "quote", "conversation"].map((name) => showcase(name + suffix));
+  for (const image of [...local, ...shared]) {
+    assert(source.includes(`src="${image}"`), `${file} omits ${image}`);
+    assert(source.includes(`href="${image}"`), `${file} has no full-size link for ${image}`);
+    images.add(image);
+  }
+  for (const name of ["draft" + suffix, "image", "csv", "pdf", "limit"]) {
+    assert(links.includes(showcase(name)), `${file} omits ${name}`);
+  }
+  assert(links.includes("doc/workspace-preview.md"), `${file} omits the preview guide`);
   for (const id of sections) assert(links.includes("#" + id), `${file} omits #${id}`);
   for (const link of links) {
     const [target, anchor] = link.split("#");
@@ -59,7 +71,7 @@ const out = mkdtempSync(join(tmpdir(), "socrates-readme-"));
 const origin = "http://127.0.0.1/";
 const preview = (lang) => origin + pages.get(lang);
 const responses = new Map();
-for (const path of [...images, "apps/desktop/src-tauri/icons/128x128@2x.png", "doc/assets/readme/modes.svg"]) {
+for (const path of images) {
   responses.set(origin + path, { path });
 }
 const css = `
@@ -106,7 +118,8 @@ try {
         await Promise.all(Array.from(document.images, (image) => image.decode()));
         return { images: document.images.length, overflow: document.documentElement.scrollWidth > innerWidth };
       });
-      assert(!status.overflow && status.images >= images.length, `${lang} · ${width}px: ${JSON.stringify(status)}`);
+      const expected = sources.get(lang).match(/<img\b/g).length;
+      assert(!status.overflow && status.images === expected, `${lang} · ${width}px: ${JSON.stringify(status)}`);
       checks.push({ lang, width, ...status });
       await page.screenshot({ path: join(out, lang + "-" + width + ".png"), fullPage: true });
       if (width === 1180) await page.screenshot({ path: join(out, lang + "-top.png") });

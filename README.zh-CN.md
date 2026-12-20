@@ -3,22 +3,58 @@
 </p>
 
 <h1 align="center">
-  <img src="apps/desktop/src-tauri/icons/128x128@2x.png" width="84" alt=""><br>
+  <img src="apps/desktop/src-tauri/icons/128x128@2x.png" width="72" alt=""><br>
   Socrates
 </h1>
 
 <p align="center">
-  <strong>在一场对话里，让 AI 团队一起审代码、看场景、改灯光。</strong><br>
+  <strong>和 AI 团队一起审代码、看模型、调灯光。</strong><br>
   为开发者、技术美术和小型游戏团队打造的桌面 AI 工作台。
 </p>
 
 <p align="center">
-  <a href="#start">启动应用</a> &nbsp; / &nbsp; <a href="#modes">选择协作方式</a> &nbsp; / &nbsp; <a href="#scene">查看 Blender 场景</a> &nbsp; / &nbsp; <a href="#models">模型与隐私</a>
+  <a href="#start">启动应用</a> &nbsp; / &nbsp; <a href="#files">文件与会话</a> &nbsp; / &nbsp; <a href="#modes">协作方式</a> &nbsp; / &nbsp; <a href="#scene">Blender</a> &nbsp; / &nbsp; <a href="#models">模型与隐私</a>
 </p>
 
-<a href="docs/showcase/workbench.png"><img src="docs/showcase/workbench.png" alt="Socrates 工作台左侧展示暮色庭院的评审对话，右侧展示 Swarm 的分工与进度" width="100%"></a>
+<a href="docs/showcase/asset-review-zh.png"><img src="docs/showcase/asset-review-zh.png" alt="工作台中间是 Swarm 给出的轮廓检查建议，右侧文件树下方显示 Suzanne 的 FBX 预览" width="100%"></a>
 
-<p align="center"><sub>截图来自实际运行的应用。示例回复和额度数据由本地测试程序提供，庭院画面由 Blender 渲染。</sub></p>
+<p align="center"><sub>实际应用截图。示例回复和额度由本地测试程序提供，庭院场景由 Blender 渲染。点击截图可查看原图。</sub></p>
+
+<a name="files"></a>
+
+## 在对话旁边查看项目文件
+
+在 **Work** 里选好项目，按 <kbd>⌘⇧E</kbd>（Windows / Linux 用 <kbd>Ctrl+Shift+E</kbd>）打开文件树。点击文件即可在下方预览。**无需连接 AI 模型，也不用先导入 Blender 场景。**
+
+以上图为例，依次打开 `Suzanne.fbx` 和 `Suzanne.glb`，拖动旋转模型，用滚轮放大，对比耳尖和下颌的轮廓。在其他应用中保存修改后，点文件名旁的「刷新」即可查看最新版。右键文件可复制路径，也可在 Finder 或 Windows 文件资源管理器中定位。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>把选中的代码加入草稿</strong><br><br>
+      <a href="docs/showcase/quote-zh.png"><img src="docs/showcase/quote-zh.png" alt="选中 TypeScript 注释后，右键菜单显示「添加到对话」" width="100%"></a><br><br>
+      选中代码，右键点「添加到对话」。<a href="docs/showcase/draft-zh.png">草稿</a>保留原文，并附上选中的内容和文件相对路径。可以继续编辑，准备好再发送。
+    </td>
+    <td width="50%" valign="top">
+      <strong>从同一段对话试两种方案</strong><br><br>
+      <a href="docs/showcase/conversation-zh.png"><img src="docs/showcase/conversation-zh.png" alt="会话右键菜单里的分叉、新窗口以及复制子菜单" width="100%"></a><br><br>
+      右键会话，选「分叉」试另一套方案，或在新窗口中对照查看。可以复制本机深度链接，也可以在「分享」中预览正文，再另存为 Markdown。
+    </td>
+  </tr>
+</table>
+
+**预览示例** · [图片](docs/showcase/image.png) · [CSV 表格](docs/showcase/csv.png) · [PDF 翻页](docs/showcase/pdf.png) · [大文件提示](docs/showcase/limit.png)
+
+<details>
+<summary><strong>支持哪些文件？</strong></summary>
+
+代码支持语法高亮。还可查看 Markdown、图片、音视频、PDF、CSV、TSV 和办公文档正文。
+
+3D 预览支持 OBJ、STL、PLY、FBX、自包含的 glTF / GLB 和未压缩的 Blender 4.x 基础网格。只显示静态几何，单文件上限 **12 MiB**。复杂场景建议先导出精简的 GLB。
+
+[查看格式、资源限制及会话操作说明](doc/workspace-preview.md)
+
+</details>
 
 <a name="modes"></a>
 
@@ -34,6 +70,13 @@
 - **Orchestrator** · 主导模型整理机位和构图限制，执行者拟定布光方案，主导模型再对照原始要求复核。
 - **Swarm** · 让视觉设计和技术美术分别研究光影与实现成本。验证者检查各自的结论，协调者汇总成一份方案。
 
+<details>
+<summary><strong>查看 Swarm 如何分工和验收</strong></summary>
+
+<a href="docs/showcase/workbench.png"><img src="docs/showcase/workbench.png" alt="Socrates 工作台左侧展示暮色庭院的评审对话，右侧展示 Swarm 的分工与进度" width="100%"></a>
+
+</details>
+
 <table>
   <tr>
     <td width="50%" valign="top">
@@ -44,7 +87,7 @@
     <td width="50%" valign="top">
       <strong>批准工具调用前，先看操作细节</strong><br><br>
       <a href="docs/showcase/tools.png"><img src="docs/showcase/tools.png" alt="工作台正在请求读取项目文件，等待用户批准" width="100%"></a><br><br>
-      开启「工具」，让模型列出文件、搜索项目或读取计划。每项操作都可单独批准或拒绝。在支持的 Mac 上，还能先审阅差异再写入文件，或批准运行项目测试。
+      工作区工具默认关闭。选「逐项确认」可在模型读文件、搜索或列目录前检查请求，决定是否批准。在支持的 Mac 上，还可以先看差异再写入文件，或批准运行项目测试。
     </td>
   </tr>
 </table>
@@ -72,17 +115,17 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-首次启动会编译桌面应用，使用期间请保持终端打开。
+首次启动会编译桌面应用，使用期间请保持终端打开。可以先[浏览本地文件](#files)。要开始 AI 对话，再按以下步骤操作。
 
 1. 在官方客户端登录 **Codex** 或 **Antigravity**。普通对话只需其中一个。
 2. 打开 **Work → 工作台**，点击 **选择模型 → 检测本机连接**，选定主模型。没有项目时，Socrates 会为会话建立本地工作区。
-3. 按 <kbd>Enter</kbd> 查看本轮接收方与费用提示，确认后发送。按 <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行。
+3. 按 <kbd>Enter</kbd> 默认直接发送，<kbd>Shift</kbd> + <kbd>Enter</kbd> 换行。如需先核对接收方和费用提示，在协作模式菜单中开启「发送前二次确认」。
 
 <details>
 <summary><strong>系统支持、更新与常见问题</strong></summary>
 
 - **macOS** 是主要开发平台，需安装 Xcode 命令行工具。工作区原生写入和命令执行依赖 macOS 的安全机制。
-- **Windows** 需安装 MSVC C++ 构建工具和 WebView2。Windows CI 覆盖工作台测试与前端构建。Windows 和 Linux 完整桌面安装仍待验证。
+- **Windows** 需安装 MSVC C++ 构建工具和 WebView2。Windows 和 Linux 的完整桌面安装仍待验证。
 - **找不到客户端时**，在启动前将 `SOCRATES_CODEX_BIN` 或 `SOCRATES_AGY_BIN` 设为可执行文件的完整路径。Windows 使用实际的 `.exe`。启动失败时，检查终端的 `PATH` 能否找到 `bun` 和 `cargo`。
 - **更新前**，请先[备份数据](doc/multica-m07-acceptance.md#upgrade-backup-and-rollback)，完全退出旧版。更新源码后重新执行上面的最后两条命令。
 
@@ -121,7 +164,7 @@ bun run lint
 bun run --cwd apps/desktop build
 ```
 
-[macOS CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/macos-ci.yml) 执行全量测试和桌面构建。[Windows Studio CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/windows-studio.yml) 覆盖上面的第一条和最后一条命令。
+[macOS CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/macos-ci.yml) 执行全量测试和桌面构建。[Windows Studio CI](https://github.com/Haosen-Zhang/Socrates/actions/workflows/windows-studio.yml) 覆盖工作台测试、前端构建和 Rust 桌面库测试。
 
 当前提供 Alpha 源码，尚未发布签名安装包。仓库根目录尚无分发许可证。再分发前请查看[第三方许可与待补事项](third-party/README.md)。
 
