@@ -1,4 +1,6 @@
 import { registerOfficialRuntimes } from "./studio/external";
+import { existsSync } from "node:fs";
+import { installAtelier } from "./studio/examples";
 import { StudioStore } from "./studio/store";
 import { studioRoutes } from "./studio/routes";
 import { WorkInteractionService } from "./services/work-interactions";
@@ -114,7 +116,9 @@ app.use("*", async (c, next) => {
   await next();
 });
 
-const db = openDb(defaultDbPath());
+const dbPath = defaultDbPath();
+const firstLaunch = !existsSync(dbPath) && !existsSync(join(defaultDataDir(), "config.toml"));
+const db = openDb(dbPath);
 const history = new HistoryStore(db, join(defaultDataDir(), "history"));
 const secrets = new KeychainSecrets();
 const config = new ConfigStore(undefined, secrets);
@@ -140,6 +144,14 @@ const runtimes = new RuntimeManager(db, executionEvents);
 const leases = new WorkspaceLeaseManager(db, crypto.randomUUID());
 registerOfficialRuntimes(runtimes);
 const studio = new StudioStore(db,defaultDataDir(),workspaces,leases,attachments);
+if (firstLaunch) {
+  try {
+    installAtelier(studio);
+  } catch {
+    // A conflicting folder or an incomplete installation must never block startup.
+    console.warn("Atelier example installation skipped");
+  }
+}
 app.route("/studio",studioRoutes(studio,runtimes));
 runtimes.register("native_ai_sdk", (input) => {
   const session = sessions.get(input.sessionId);

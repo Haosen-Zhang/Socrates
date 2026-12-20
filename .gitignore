@@ -1,3 +1,21 @@
 node_modules/
 dist/
 .DS_Store
+
+# Local profiles, credentials and signing material
+.env
+.env.*
+!.env.example
+config.toml
+auth.json
+credentials.json
+*.sqlite*
+*.db
+*.db-*
+*.db.backup-*
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.mobileprovision
